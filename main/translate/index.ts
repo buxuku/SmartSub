@@ -16,6 +16,7 @@ import {
 } from './services/translationProvider';
 import { getSrtFileName, renderTemplate } from '../helpers/utils';
 import { logMessage, store } from '../helpers/storeManager';
+import { createExtendedProvider } from '../helpers/extendedProvider';
 import { IFiles, IFormData } from '../../types';
 import { shouldUseEpisodeSummary } from '../helpers/episodeSummaryCore';
 import { ensureTempDir } from '../helpers/fileUtils';
@@ -298,8 +299,9 @@ export async function testTranslation(
     };
 
     const startTime = Date.now();
+    const extendedProvider = await createExtendedProvider(provider);
     const results = await translateWithProvider(
-      provider,
+      extendedProvider,
       [testSubtitle],
       sourceLanguage,
       targetLanguage,

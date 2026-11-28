@@ -53,8 +53,9 @@ Module._load = function patchedLoad(request, parent, isMain) {
         getPath: () => os.tmpdir(),
         isPackaged: false,
       },
+      ipcMain: { handle() {} },
     };
-  if (normalized.endsWith('/helpers/storeManager'))
+  if (normalized.endsWith('/storeManager'))
     return {
       logMessage: (message, type = 'info') =>
         logs.push({ message: String(message), type }),
