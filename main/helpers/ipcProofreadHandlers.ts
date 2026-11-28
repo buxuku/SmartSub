@@ -36,6 +36,7 @@ import {
   detectLanguagePair,
 } from './languageDetector';
 import { logMessage, store } from './storeManager';
+import { createExtendedProvider } from './extendedProvider';
 import {
   loadProofreadWaveform,
   cancelProofreadWaveforms,
@@ -797,7 +798,7 @@ Only respond with the translation, nothing else.`;
 
         // 调用翻译服务
         const optimizedProvider = {
-          ...provider,
+          ...(await createExtendedProvider(provider)),
           systemPrompt: injectGlossaryPromptBlock(
             intent === 'shorten'
               ? 'Shorten subtitle text in its original language. Preserve names, facts, meaning, and tone. Do not translate or add information. Return only shorter text, without explanations.'
@@ -965,7 +966,7 @@ Only respond with the translation, nothing else.`;
             source: sub.sourceContent,
             target: sub.targetContent,
           })),
-          provider,
+          provider: await createExtendedProvider(provider),
           translator: translator as unknown as TranslatorFunction,
           mode,
           protocol: 'legacyMap',
@@ -1137,8 +1138,11 @@ Only respond with the translation, nothing else.`;
         await runWithTaskContext(
           { signal: abortController.signal, projectId },
           async () => {
+            const extendedProviders = await Promise.all(
+              [provider, ...fallbackProviders].map(createExtendedProvider),
+            );
             await translateWithProvider(
-              provider,
+              extendedProviders[0],
               subtitles,
               from,
               to,
@@ -1156,7 +1160,7 @@ Only respond with the translation, nothing else.`;
               1,
               true,
               undefined,
-              fallbackProviders,
+              extendedProviders.slice(1),
               (fallback) => {
                 if (!event.sender.isDestroyed())
                   event.sender.send('retranslateProgress', {
