@@ -27,10 +27,12 @@ await fs.writeFile(
   srt(['Premier texte.', 'Deuxieme texte.', 'Troisieme texte.']),
 );
 const requests = [];
+const requestParameters = [];
 let fail = false;
 let hold = false;
 const held = [];
 let serial = 0;
+let retranslating = false;
 const server = http.createServer((request, response) => {
   const chunks = [];
   request.on('data', (chunk) => chunks.push(chunk));
@@ -40,7 +42,22 @@ const server = http.createServer((request, response) => {
       (message) => message.role === 'user',
     ).content;
     requests.push(prompt);
+    requestParameters.push({
+      temperature: body.temperature,
+      header: request.headers['x-inline-test'],
+    });
     const send = () => {
+      if (body.temperature !== 1)
+        return response
+          .writeHead(400, { 'Content-Type': 'application/json' })
+          .end(
+            JSON.stringify({
+              error: {
+                message:
+                  "Unsupported value: 'temperature' does not support 0.3 with this model. Only the default (1) value is supported.",
+              },
+            }),
+          );
       if (fail)
         return response
           .writeHead(400, { 'Content-Type': 'application/json' })
@@ -48,7 +65,9 @@ const server = http.createServer((request, response) => {
       const marker = 'Subtitles to optimize:\n';
       const batch = prompt.includes(marker)
         ? JSON.parse(prompt.slice(prompt.indexOf(marker) + marker.length))
-        : null;
+        : retranslating
+          ? JSON.parse(prompt)
+          : null;
       const content = batch
         ? JSON.stringify(
             Object.fromEntries(
@@ -119,10 +138,23 @@ try {
           apiUrl: url,
           apiKey: 'test-only',
           modelName: 'fixture',
+          echoAnchoring: false,
           prompt: '${content}',
           requestInterval: 0,
         },
       ]);
+      const saved = await window.ipc.invoke(
+        'config-manager:save',
+        'inline-fixture',
+        {
+          headerParameters: { 'X-Inline-Test': 'saved-header' },
+          bodyParameters: { temperature: 1 },
+          configVersion: '1.2.0',
+          lastModified: 1,
+        },
+      );
+      if (!saved?.success)
+        throw new Error(saved?.error || 'Parameter save failed');
       const task = await window.ipc.invoke('createProofreadTask', {
         name: 'Inline AI review',
         items: [
@@ -153,6 +185,8 @@ try {
   const review = (index) => row(index).locator('[data-ai-review]');
   await runAi('AI 优化');
   await expect(review(0)).toHaveAttribute('data-ai-review', 'ready');
+  assert.equal(requestParameters[0].temperature, 1);
+  assert.equal(requestParameters[0].header, 'saved-header');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(review(0).locator('del')).not.toHaveCount(0);
   await expect(review(0).locator('ins')).not.toHaveCount(0);
@@ -267,15 +301,15 @@ try {
     'persistent service failure, retry, cancellation and fresh request',
   );
   await review(0).getByRole('button', { name: '忽略', exact: true }).click();
-  await page.locator('#subtitle-tgt-0').fill('a'.repeat(37));
+  await page.locator('#subtitle-tgt-0').fill('a'.repeat(42));
   await expect(row(0).locator('[data-subtitle-health]')).toHaveAttribute(
     'data-cps-warning',
     'true',
   );
   await expect(row(0).locator('[data-subtitle-health]')).toContainText(
-    '20.6 CPS',
+    '23.3 CPS',
   );
-  await page.locator('#subtitle-tgt-0').fill('a'.repeat(36));
+  await page.locator('#subtitle-tgt-0').fill('a'.repeat(41));
   await expect(row(0).locator('[data-subtitle-health]')).toHaveAttribute(
     'data-cps-warning',
     'false',
@@ -308,6 +342,39 @@ try {
   );
   checks.push(
     'live CPS threshold, editable batch size, streamed review before batch completion, partial cancellation and batch shortening',
+  );
+  retranslating = true;
+  const retranslated = await page.evaluate(() =>
+    window.ipc.invoke('retranslateSubtitles', {
+      providerId: 'inline-fixture',
+      subtitles: [
+        {
+          id: '1',
+          startEndTime: '00:00:00,000 --> 00:00:01,800',
+          content: ['Original caption.'],
+        },
+      ],
+      sourceLanguage: 'en',
+      targetLanguage: 'fr',
+      batchId: 'parameter-retranslation',
+    }),
+  );
+  assert.equal(retranslated.success, true);
+  assert.equal(retranslated.data[0].translationStatus, 'success');
+  assert.equal(retranslated.data[0].targetContent, 'Batch 1 improved.');
+  checks.push(
+    'retranslation uses saved parameters through the real SDK and HTTP',
+  );
+  assert.ok(requestParameters.length > 0);
+  assert.ok(
+    requestParameters.every(
+      ({ temperature, header }) =>
+        temperature === 1 && header === 'saved-header',
+    ),
+    'every optimization and retry loads the saved temperature and request header',
+  );
+  checks.push(
+    'saved temperature and custom headers reach every real HTTP request',
   );
   console.log(JSON.stringify({ success: true, output, checks }));
 } catch (error) {

@@ -18,6 +18,7 @@ const provider = {
   name: 'Fixture',
   modelName: 'test',
 };
+const fallbackProvider = { ...provider, id: 'fallback' };
 let translate = async () => 'Edited';
 let retranslate = async () => {};
 const glossaryScopes = [];
@@ -41,7 +42,7 @@ Module._load = function (request, parent, isMain) {
       store: {
         get: (key) =>
           key === 'translationProviders'
-            ? [provider]
+            ? [provider, fallbackProvider]
             : {
                 translateProvider: provider.id,
                 sourceLanguage: 'en',
@@ -74,7 +75,7 @@ Module._load = function (request, parent, isMain) {
     ].includes(request)
   )
     return request === './providerMigration'
-      ? { resolveProviderFallbacks: () => [] }
+      ? { resolveProviderFallbacks: () => [fallbackProvider] }
       : {};
   if (request.endsWith('/translationProvider'))
     return {
@@ -110,12 +111,28 @@ const single = (evt, extra = {}) =>
     ...extra,
   });
 async function main() {
+  const {
+    configurationManager,
+  } = require('../main/service/configurationManager.ts');
+  const savedParameters = {
+    headerParameters: { 'X-Inline-Test': 'saved-header' },
+    bodyParameters: { temperature: 1 },
+    configVersion: '1.2.0',
+    lastModified: 1,
+  };
+  await configurationManager.saveConfiguration(provider.id, savedParameters);
+  await configurationManager.saveConfiguration(fallbackProvider.id, {
+    ...savedParameters,
+    bodyParameters: { temperature: 0.7 },
+  });
   let args;
   translate = async (...input) => {
     args = input;
     return 'Corrected';
   };
   assert.equal((await single(first)).data, 'Corrected');
+  assert.deepEqual(args[1].customParameters, savedParameters);
+  assert.equal(provider.customParameters, undefined);
   assert.equal(args[2], 'ja');
   assert.equal(args[3], 'fr');
   assert.match(args[0], /Do not translate/);
@@ -136,13 +153,19 @@ async function main() {
   translate = async () => '""';
   assert.equal((await single(first)).success, false);
   let release;
+  let startTranslation;
+  let translationStarted = new Promise((resolve) => {
+    startTranslation = resolve;
+  });
   translate = (...input) => {
     args = input;
+    startTranslation();
     return new Promise((resolve) => {
       release = resolve;
     });
   };
   const running = single(first);
+  await translationStarted;
   assert.equal(
     (await handlers.get('cancelProofreadBatch')(second, { batchId: 'request' }))
       .success,
@@ -157,7 +180,11 @@ async function main() {
   assert.equal(args[4].signal.aborted, true);
   release('Too late');
   assert.equal((await running).cancelled, true);
+  translationStarted = new Promise((resolve) => {
+    startTranslation = resolve;
+  });
   const destroying = single(first);
+  await translationStarted;
   first.sender.emit('destroyed');
   assert.equal(args[4].signal.aborted, true);
   release('Closed');
@@ -179,6 +206,7 @@ async function main() {
     });
   let count = 0;
   translate = async (...input) => {
+    assert.deepEqual(input[1].customParameters, savedParameters);
     assert.equal(input[2], 'ja');
     assert.equal(input[3], 'fr');
     if (++count === 2)
@@ -250,8 +278,16 @@ async function main() {
   } = require('../main/helpers/taskContext.ts');
   let retranslateContext;
   let retranslateRelease;
-  retranslate = async () => {
+  let startRetranslation;
+  const retranslationStarted = new Promise((resolve) => {
+    startRetranslation = resolve;
+  });
+  retranslate = async (...input) => {
+    assert.deepEqual(input[0].customParameters, savedParameters);
+    assert.equal(input[10][0].id, fallbackProvider.id);
+    assert.equal(input[10][0].customParameters.bodyParameters.temperature, 0.7);
     retranslateContext = getTaskContext();
+    startRetranslation();
     await new Promise((resolve) => {
       retranslateRelease = resolve;
     });
@@ -262,6 +298,7 @@ async function main() {
     projectId: 'project-a',
     batchId: 'retranslate',
   });
+  await retranslationStarted;
   assert.equal(retranslateContext.projectId, 'project-a');
   second.sender.destroyed = true;
   second.sender.emit('destroyed');
@@ -270,7 +307,7 @@ async function main() {
   assert.equal((await retranslating).cancelled, true);
   assert.equal(second.sender.listenerCount('destroyed'), 0);
   console.log(
-    'Inline AI backend: explicit languages, literal template data, ownership, abort, cleanup, streamed results, malformed responses and batch bounds passed.',
+    'Inline AI backend: saved provider and fallback parameters, explicit languages, literal template data, ownership, abort, cleanup, streamed results, malformed responses and batch bounds passed.',
   );
 }
 main()
