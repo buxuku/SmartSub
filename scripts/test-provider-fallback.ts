@@ -374,6 +374,54 @@ function templateDefault(typeId: string, key: string): unknown {
   )?.defaultValue;
 }
 
+async function testGeminiDefaultModelMigration() {
+  const retiredModel = 'gemini-2.0-flash';
+  const currentModel = 'gemini-3.6-flash';
+  const migrated = migrateProviders([
+    provider({ id: 'Gemini', type: 'Gemini', modelName: retiredModel }),
+    provider({ id: 'gemini-custom', type: 'Gemini', modelName: 'gemini-2.5-pro' }),
+    provider({ id: 'custom-openai', type: 'openai', modelName: retiredModel }),
+  ]);
+  const gemini = migrated.find((candidate) => candidate.id === 'Gemini');
+  assert(gemini, 'migration should retain the Gemini provider');
+
+  const runner = new ProviderFallbackRunner({
+    primary: gemini,
+    fallbacks: [],
+    resolveTranslator: () => async (_text, candidate) => {
+      assert(
+        candidate.modelName === currentModel,
+        `translation should use the supported Gemini model, got ${candidate.modelName}`,
+      );
+      return 'translated';
+    },
+    log: () => undefined,
+  });
+  await runner.run((candidate, translator) =>
+    translator('text', candidate, 'en', 'zh'),
+  );
+
+  assert(
+    templateDefault('Gemini', 'modelName') === currentModel,
+    'new Gemini providers should use the supported default model',
+  );
+  assert(
+    migrated.find((candidate) => candidate.id === 'gemini-custom')?.modelName ===
+      'gemini-2.5-pro',
+    'migration should preserve other Gemini model selections',
+  );
+  assert(
+    migrated.find((candidate) => candidate.id === 'custom-openai')?.modelName ===
+      retiredModel,
+    'migration should leave custom OpenAI providers alone',
+  );
+  assert(
+    migrateProviders(migrated).find((candidate) => candidate.id === 'Gemini')
+      ?.modelName === currentModel,
+    'repeated migration should preserve the replacement model',
+  );
+}
+
 function testYoudaoFreeProviderDefinition() {
   const youdao = PROVIDER_TYPES.find((type) => type.id === 'youdaoFree');
   assert(youdao, 'youdaoFree should be a provider type');
@@ -856,6 +904,7 @@ export async function runProviderFallbackTests() {
   testCloneClearsCredentials();
   testFallbackConfigNormalization();
   testMigrationPreservesProviderInstances();
+  await testGeminiDefaultModelMigration();
   testDeepLXGetsConservativeRateLimitDefault();
   testYoudaoFreeProviderDefinition();
   testProviderBrandIcons();

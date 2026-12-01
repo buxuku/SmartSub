@@ -60,6 +60,17 @@ function withYoudaoFreeFallbackChain(provider: any): any {
   return { ...provider, fallbackChain: YOUDAO_FREE_FALLBACK_CHAIN };
 }
 
+function withGeminiRetiredDefaultModel(provider: any): any {
+  if (
+    provider.type === 'Gemini' &&
+    typeof provider.modelName === 'string' &&
+    provider.modelName.trim() === 'gemini-2.0-flash'
+  ) {
+    return { ...provider, modelName: 'gemini-3.6-flash' };
+  }
+  return provider;
+}
+
 function withFreeRateLimitDefaults(provider: any): any {
   if (!FREE_PROVIDER_IDS.includes(provider.type)) return provider;
 
@@ -165,7 +176,10 @@ export function migrateProviders(oldProviders: any[]): Provider[] {
       return withTencentRateLimitDefaults(
         withFreeRateLimitDefaults(
           withYoudaoFreeFallbackChain(
-            withAiPerformanceDefaults(migrated, template),
+            withAiPerformanceDefaults(
+              withGeminiRetiredDefaultModel(migrated),
+              template,
+            ),
           ),
         ),
       );
