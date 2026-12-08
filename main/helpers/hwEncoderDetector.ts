@@ -121,6 +121,7 @@ function lastStderrLine(stderr: string): string {
 function probeEncode(
   binaryPath: string,
   encodeArgs: string[],
+  timeoutMs: number = PROBE_TIMEOUT_MS,
 ): Promise<{ ok: boolean; stderr: string }> {
   return new Promise((resolve) => {
     execFile(
@@ -133,7 +134,9 @@ function probeEncode(
         'null',
         '-',
       ],
-      { timeout: PROBE_TIMEOUT_MS },
+      // killSignal 用 SIGKILL：默认 SIGTERM 被外部二进制忽略时 execFile
+      // 会一直等它退出，探测 Promise 永不落定并卡住调用方（#613 审查 P2）
+      { timeout: timeoutMs, killSignal: 'SIGKILL' },
       (err, _stdout, stderr) => {
         resolve({ ok: !err, stderr: String(stderr || '') });
       },
@@ -145,12 +148,13 @@ function probeEncode(
 function runFfmpegCapture(
   binaryPath: string,
   args: string[],
+  timeoutMs: number = PROBE_TIMEOUT_MS,
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     execFile(
       binaryPath,
       args,
-      { timeout: PROBE_TIMEOUT_MS },
+      { timeout: timeoutMs, killSignal: 'SIGKILL' },
       (err, stdout, stderr) => {
         resolve({
           ok: !err,
@@ -169,11 +173,13 @@ function runFfmpegCapture(
 async function detectEncoder(
   encoderId: HwEncoderId,
   binaryPath: string,
+  timeoutMs: number = PROBE_TIMEOUT_MS,
 ): Promise<{ rateMode: HwRateMode } | null> {
   const cqValue = HW_QUALITY_MAPPING[encoderId].cq.high;
   const cqResult = await probeEncode(
     binaryPath,
     buildHwCqArgs(encoderId, cqValue),
+    timeoutMs,
   );
   if (cqResult.ok) {
     return { rateMode: 'cq' };
@@ -187,6 +193,7 @@ async function detectEncoder(
     const brResult = await probeEncode(
       binaryPath,
       buildVtBitrateArgs(2_000_000, 3_000_000, 4_000_000),
+      timeoutMs,
     );
     if (brResult.ok) {
       return { rateMode: 'bitrate' };
@@ -223,9 +230,12 @@ export async function detectHwAccel(options?: {
   platform?: NodeJS.Platform;
   pathEnv?: string;
   bundledPath?: string;
+  /** 单次子进程超时（测试可注入短超时验证 SIGKILL 兜底） */
+  probeTimeoutMs?: number;
 }): Promise<HwDetectionResult> {
   const platform = options?.platform ?? process.platform;
   const bundledPath = options?.bundledPath ?? ffmpegPath;
+  const probeTimeoutMs = options?.probeTimeoutMs ?? PROBE_TIMEOUT_MS;
   const candidates = platformCandidates(platform);
   if (candidates.length === 0) {
     logMessage('当前平台不支持合成硬件加速', 'info');
@@ -254,8 +264,16 @@ export async function detectHwAccel(options?: {
       };
     }
     const [encoders, filters] = await Promise.all([
-      runFfmpegCapture(systemPath, ['-hide_banner', '-encoders']),
-      runFfmpegCapture(systemPath, ['-hide_banner', '-filters']),
+      runFfmpegCapture(
+        systemPath,
+        ['-hide_banner', '-encoders'],
+        probeTimeoutMs,
+      ),
+      runFfmpegCapture(
+        systemPath,
+        ['-hide_banner', '-filters'],
+        probeTimeoutMs,
+      ),
     ]);
     if (
       !encoders.ok ||
@@ -288,7 +306,7 @@ export async function detectHwAccel(options?: {
 
   const started = Date.now();
   for (const encoderId of candidates) {
-    const result = await detectEncoder(encoderId, binaryPath);
+    const result = await detectEncoder(encoderId, binaryPath, probeTimeoutMs);
     if (result) {
       logMessage(
         `硬件编码器探测完成(${Date.now() - started}ms): ${encoderId} / ${result.rateMode} (ffmpeg=${binaryPath})`,

@@ -228,6 +228,40 @@ async function main() {
       );
       assert.equal(result.ffmpegPath, null);
 
+      // ── P2：忽略 SIGTERM 的系统 ffmpeg 不能拖过探测超时 ───────────────
+      const hangDir = path.join(root, 'hang');
+      fs.mkdirSync(hangDir);
+      const hangFile = path.join(hangDir, 'ffmpeg');
+      fs.writeFileSync(
+        hangFile,
+        [
+          '#!/usr/bin/env node',
+          'const args = process.argv.slice(2);',
+          "if (args.includes('-encoders')) { process.stdout.write('Encoders:\\n V....D h264_nvenc  NVENC\\n'); process.exit(0); }",
+          "if (args.includes('-filters')) { process.stdout.write('Filters:\\n ... ass  V->V  ASS\\n'); process.exit(0); }",
+          "process.on('SIGTERM', () => {});",
+          'setTimeout(() => process.exit(0), 30000);',
+          '',
+        ].join('\n'),
+      );
+      fs.chmodSync(hangFile, 0o755);
+      const hangStarted = Date.now();
+      result = await detectHwAccel({
+        platform: 'linux',
+        pathEnv: hangDir,
+        bundledPath: bundled,
+        probeTimeoutMs: 400,
+      });
+      assert.equal(
+        result.info.available,
+        false,
+        'ignoring SIGTERM must not be judged available',
+      );
+      assert.ok(
+        Date.now() - hangStarted < 10000,
+        'probe timeout must force-kill (SIGKILL), not wait for exit',
+      );
+
       // ── 非 Linux 仍走打包二进制 ───────────────────────────────────────
       result = await detectHwAccel({ platform: 'darwin', bundledPath: fake });
       assert.equal(result.info.available, true);
@@ -258,7 +292,7 @@ async function main() {
   console.log(
     JSON.stringify({
       checks:
-        'platform candidates, encoder/ass output parsing (no substring false positives), PATH lookup + exec bit, linux fake-ffmpeg detection (success / trial failure / no NVENC / no ass / no system ffmpeg), darwin bundled path, optional real-system-ffmpeg CI smoke',
+        'platform candidates, encoder/ass output parsing (no substring false positives), PATH lookup + exec bit, linux fake-ffmpeg detection (success / trial failure / no NVENC / no ass / no system ffmpeg), darwin bundled path, SIGTERM-ignoring probe timeout (SIGKILL), optional real-system-ffmpeg CI smoke',
     }),
   );
 }

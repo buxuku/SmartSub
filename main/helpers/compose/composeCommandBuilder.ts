@@ -310,6 +310,20 @@ export function buildComposePlan(
   };
 }
 
+/** 把计划组装为完整 ffmpeg argv（不含二进制本身与输出路径之外的任何状态） */
+export function buildComposeFfmpegArgs(
+  plan: ComposePlan,
+  outputPath: string,
+): string[] {
+  const args: string[] = [];
+  for (const input of plan.inputs) args.push('-i', input);
+  if (plan.videoFilter) args.push('-vf', plan.videoFilter);
+  if (plan.complexFilter)
+    args.push('-filter_complex', plan.complexFilter.join(';'));
+  args.push(...plan.outputOptions, outputPath);
+  return args;
+}
+
 /** 计划的可读摘要（日志用）：输入清单 + 滤镜 + 输出选项 */
 export function composePlanSummary(plan: ComposePlan): string {
   const parts = [

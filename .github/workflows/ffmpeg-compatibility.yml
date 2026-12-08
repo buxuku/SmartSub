@@ -86,7 +86,7 @@ jobs:
           SMARTSUB_TEST_REAL_SYSTEM_FFMPEG: ${{ runner.os == 'Linux' && '1' || '' }}
         run: |
           failed=0
-          for suite in test:compose test:compose-output test:compose-canvas test:toolbox test:proofread-waveform test:audio-cache test:voice-clone test:hw-detector; do
+          for suite in test:compose test:compose-output test:compose-canvas test:toolbox test:proofread-waveform test:audio-cache test:voice-clone test:hw-detector test:compose-isolation; do
             npm run "$suite" || failed=1
           done
           exit "$failed"
