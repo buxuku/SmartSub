@@ -119,7 +119,8 @@ CrazyToken 提供 Claude、GPT、Gemini、Kimi、GLM、DeepSeek、Qwen、Grok �
 
 ### 字幕翻译
 
-- 20 个翻译服务：内置免费翻译（有道 / 必应 / 谷歌免费接口，自动回退与限速）、百度、阿里云、腾讯、讯飞、火山引擎、豆包、小牛、DeepLX、Azure、Google，以及 Ollama（本地模型）、DeepSeek、Gemini、通义千问、SiliconFlow、Azure OpenAI、[DeerAPI](https://api.deerapi.com/register?aff=QvHM) 等大模型服务
+- 20 个翻译服务：内置免费翻译（有道 / 必应 / 谷歌免费接口，自动回退与限速）、百度、阿里云、腾讯、讯飞、火山引擎、豆包、小牛、DeepLX、Azure、Google，以及 Ollama（本地模型）、DeepSeek、Gemini、通义千问、OpenRouter、SiliconFlow、Azure OpenAI、[DeerAPI](https://api.deerapi.com/register?aff=QvHM) 等大模型服务
+- OpenRouter 预设用于文本翻译（需填写完整模型 ID，如 `openai/gpt-4.1-mini`；字幕文本会发送给 OpenRouter 和所选模型服务商，可能产生费用），不包含多模态音频听写或原音校对
 - 兼容任意 OpenAI 风格 API，可接入自有服务
 - 输出纯译文，或「原文 + 译文」双语字幕
 - 每个 AI 服务可在界面直接配置自定义请求参数，支持导出导入，无需改代码

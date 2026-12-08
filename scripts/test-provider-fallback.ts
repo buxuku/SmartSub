@@ -348,6 +348,36 @@ function testMigrationPreservesProviderInstances() {
   );
 }
 
+function testOpenRouterPresetMigration() {
+  const original = provider({ id: 'custom-openai', name: 'Custom' });
+  const migrated = migrateProviders([original]);
+  const openrouter = migrated.find(
+    (candidate) => candidate.id === 'openrouter',
+  );
+  assert(openrouter, 'migration should add the OpenRouter preset');
+  assert(
+    openrouter.type === 'openrouter' &&
+      openrouter.apiUrl === 'https://openrouter.ai/api/v1' &&
+      !isProviderConfigured(openrouter),
+    'OpenRouter should have its endpoint but require a key and model',
+  );
+  assert(
+    isProviderConfigured({
+      ...openrouter,
+      apiKey: 'openrouter-key',
+      modelName: 'openai/gpt-4.1-mini',
+    }),
+    'OpenRouter should be configured after a key and model are provided',
+  );
+  const preserved = migrated.find((candidate) => candidate.id === original.id);
+  assert(
+    preserved?.apiUrl === original.apiUrl &&
+      preserved?.apiKey === original.apiKey &&
+      preserved?.modelName === original.modelName,
+    'migration must preserve existing custom provider credentials and model',
+  );
+}
+
 function testDeepLXGetsConservativeRateLimitDefault() {
   const migrated = migrateProviders([
     provider({
@@ -379,7 +409,11 @@ async function testGeminiDefaultModelMigration() {
   const currentModel = 'gemini-3.6-flash';
   const migrated = migrateProviders([
     provider({ id: 'Gemini', type: 'Gemini', modelName: retiredModel }),
-    provider({ id: 'gemini-custom', type: 'Gemini', modelName: 'gemini-2.5-pro' }),
+    provider({
+      id: 'gemini-custom',
+      type: 'Gemini',
+      modelName: 'gemini-2.5-pro',
+    }),
     provider({ id: 'custom-openai', type: 'openai', modelName: retiredModel }),
   ]);
   const gemini = migrated.find((candidate) => candidate.id === 'Gemini');
@@ -406,13 +440,13 @@ async function testGeminiDefaultModelMigration() {
     'new Gemini providers should use the supported default model',
   );
   assert(
-    migrated.find((candidate) => candidate.id === 'gemini-custom')?.modelName ===
-      'gemini-2.5-pro',
+    migrated.find((candidate) => candidate.id === 'gemini-custom')
+      ?.modelName === 'gemini-2.5-pro',
     'migration should preserve other Gemini model selections',
   );
   assert(
-    migrated.find((candidate) => candidate.id === 'custom-openai')?.modelName ===
-      retiredModel,
+    migrated.find((candidate) => candidate.id === 'custom-openai')
+      ?.modelName === retiredModel,
     'migration should leave custom OpenAI providers alone',
   );
   assert(
@@ -904,6 +938,7 @@ export async function runProviderFallbackTests() {
   testCloneClearsCredentials();
   testFallbackConfigNormalization();
   testMigrationPreservesProviderInstances();
+  testOpenRouterPresetMigration();
   await testGeminiDefaultModelMigration();
   testDeepLXGetsConservativeRateLimitDefault();
   testYoudaoFreeProviderDefinition();
