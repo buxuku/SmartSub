@@ -11,6 +11,7 @@ const originalLoad = Module._load;
 const originalTs = require.extensions['.ts'];
 const logs = [];
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText, filename);
+let hwBinaryOverride = null;
 const { buildAssDocument } = require('../../main/helpers/assStyleBuilder.ts');
 const { DEFAULT_STYLE } = require('../../renderer/components/subtitleMerge/constants.ts');
 Module._load = function (request, parent, isMain) {
@@ -25,6 +26,8 @@ Module._load = function (request, parent, isMain) {
   };
   if (request.endsWith('/hwEncoderDetector')) return {
     getHwAccelInfo: async () => ({ available: true, encoderId: 'h264_nvenc', rateMode: 'cq' }),
+    // 本用例只注入坏编码器验证回退，配套二进制仍用打包 ffmpeg（与回退同一二进制即可）
+    getHwFfmpegPath: async () => hwBinaryOverride ?? ffmpeg,
     buildHwCqArgs: () => ['-c:v', 'smartsub_injected_unavailable_encoder'],
   };
   return originalLoad.call(this, request, parent, isMain);
@@ -67,10 +70,26 @@ async function main() {
   assert.equal(published, path.join(root, 'result_2.mkv'));
   assert.equal(progress.some(event => event.hwFallback), true, 'injected unavailable encoder takes actual CPU retry');
   assert.equal(
-    logs.some(entry => entry.level === 'warning' && /自动切换 CPU 编码重试: ffmpeg exited with code 1: .*Unknown encoder 'smartsub_injected_unavailable_encoder'/s.test(entry.message)),
+    logs.some(entry => entry.level === 'warning' && /自动切换 CPU 编码重试\(打包 ffmpeg \+ libx264\): ffmpeg exited with code 1: .*Unknown encoder 'smartsub_injected_unavailable_encoder'/s.test(entry.message)),
     true,
     'the hardware-fallback warning names the real reason instead of an empty "exited with code 1: "',
   );
+  // #611: 硬件尝试用的是（假）系统 ffmpeg 且必失败，回退若不连二进制一起切回
+  // 打包 ffmpeg 就不可能成功；成功 + hwFallback 事件即证明二进制已切换。
+  if (process.platform !== 'win32') {
+    const fakeSystem = path.join(root, 'fake-system-ffmpeg');
+    fs.writeFileSync(fakeSystem, '#!/usr/bin/env node\nprocess.stderr.write("fake system ffmpeg always fails\\n"); process.exit(1);\n');
+    fs.chmodSync(fakeSystem, 0o755);
+    hwBinaryOverride = fakeSystem;
+    progress = [];
+    try {
+      const switched = await runComposeJob({ ...base, subtitle: { mode: 'hard', subtitlePath: sub, style: { ...DEFAULT_STYLE, fontName: 'Arial' }, encoderMode: 'hardware' }, audio: { mode: 'keep' } }, context());
+      assert.equal(progress.some(event => event.hwFallback), true, 'failing system ffmpeg takes the CPU fallback');
+      assert.match(probe(switched), /Video: h264/, 'CPU fallback with the bundled ffmpeg produced the burn');
+    } finally {
+      hwBinaryOverride = null;
+    }
+  }
   let streams = '';
   try { execFileSync(ffmpeg, ['-hide_banner', '-i', published], { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (error) { streams = error.stderr.toString(); }
   assert.equal((streams.match(/Audio:/g) || []).length, 2, 'CPU fallback reuses the prepared second audio track');
@@ -161,6 +180,6 @@ async function main() {
   assert.equal(fs.readFileSync(existing, 'utf8'), 'existing result');
   assert.equal(hash(video), before);
   assert.equal(fs.readdirSync(root).some(name => name.startsWith('.smartsub-compose-')), false);
-  console.log(JSON.stringify({ root, checks: 'real FFmpeg source rejection, invalid style/subtitle failure, silent-source mix with hard/soft/none and CPU fallback, injected hardware failure + CPU/addTrack retry, VP9+Opus WebM source burned to H.264+AAC MP4 and WebM/Ogg output rejected before ffmpeg or staging, dubbing-shape WebM copy to MP4, real ffmpeg failure reason (GIF muxer rejecting H.264) in the thrown error, UI event and error log, odd-width/odd-height sources burned to even dimensions while even sources keep theirs, MP4 with an embedded cover picture burned to a single video stream (keep/replace/addTrack), hardware-fallback warning naming the unknown encoder, mid-encode cancellation, original hashes and private-directory cleanup' }));
+  console.log(JSON.stringify({ root, checks: 'real FFmpeg source rejection, invalid style/subtitle failure, silent-source mix with hard/soft/none and CPU fallback, injected hardware failure + CPU/addTrack retry, VP9+Opus WebM source burned to H.264+AAC MP4 and WebM/Ogg output rejected before ffmpeg or staging, dubbing-shape WebM copy to MP4, real ffmpeg failure reason (GIF muxer rejecting H.264) in the thrown error, UI event and error log, odd-width/odd-height sources burned to even dimensions while even sources keep theirs, MP4 with an embedded cover picture burned to a single video stream (keep/replace/addTrack), hardware-fallback warning naming the unknown encoder, failing system ffmpeg falling back to the bundled binary (#611), mid-encode cancellation, original hashes and private-directory cleanup' }));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { Module._load = originalLoad; require.extensions['.ts'] = originalTs; });

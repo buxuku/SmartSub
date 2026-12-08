@@ -133,7 +133,7 @@ export const VIDEO_QUALITY_CRF: Record<VideoQuality, number> = {
  */
 export type EncoderMode = 'cpu' | 'hardware';
 
-/** 支持的硬件编码器 ID（第一期：mac VideoToolbox；win NVENC/QSV；AMF、Linux 后续迭代） */
+/** 支持的硬件编码器 ID（mac VideoToolbox；win NVENC/QSV；Linux 经系统 ffmpeg 用 NVENC，见 #611；AMF、Linux VAAPI/QSV 后续迭代） */
 export type HwEncoderId = 'h264_videotoolbox' | 'h264_nvenc' | 'h264_qsv';
 
 /**
@@ -153,7 +153,7 @@ export interface HwAccelInfo {
   encoderLabel?: string;
   /** 质量控制方式（available=true 时存在） */
   rateMode?: HwRateMode;
-  /** 平台层面是否支持硬件加速（linux=false，UI 据此隐藏整个控件） */
+  /** 平台层面是否支持硬件加速（Linux 无系统 ffmpeg 时为 false，UI 据此隐藏整个控件） */
   platformSupported: boolean;
 }
 

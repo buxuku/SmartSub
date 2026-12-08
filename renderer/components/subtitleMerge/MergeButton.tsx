@@ -106,7 +106,7 @@ export default function MergeButton({
   const isProcessing = status === 'processing';
   // 画质仅对硬字幕烧录生效；软封装为流复制无损，无需该选项
   const isHardcode = outputMode === 'hardcode';
-  // 编码方式仅烧录生效；Linux（平台不支持）隐藏整个控件。
+  // 编码方式仅烧录生效；平台不支持（Linux 且无系统 ffmpeg）时隐藏整个控件。
   // 探测未返回（null）期间先按 preload 平台判断隐藏 Linux，避免闪现。
   const isLinux =
     typeof window !== 'undefined' && window.ipc?.platform === 'linux';

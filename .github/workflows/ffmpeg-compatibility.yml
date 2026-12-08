@@ -64,6 +64,14 @@ jobs:
       - name: Install Linux subtitle fonts
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk
+      # #611：Linux 硬字幕硬件编码走 PATH 中的系统 ffmpeg；装上发行版 ffmpeg
+      # 让 test:hw-detector 能在真实系统二进制上验证查找/解析/无 GPU 优雅回退
+      # （runner 无 NVIDIA GPU，NVENC 试编码成功路径由假 ffmpeg 用例覆盖）。
+      - name: Install system FFmpeg (Linux hardware-encode path)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ffmpeg
+          which ffmpeg && ffmpeg -hide_banner -encoders | grep -E 'nvenc|libx264' || true
       - name: Typecheck
         run: npm run typecheck
       - name: Real media compatibility regressions
@@ -75,9 +83,10 @@ jobs:
       - name: Existing compose, toolbox and audio regressions
         env:
           ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}
+          SMARTSUB_TEST_REAL_SYSTEM_FFMPEG: ${{ runner.os == 'Linux' && '1' || '' }}
         run: |
           failed=0
-          for suite in test:compose test:compose-output test:compose-canvas test:toolbox test:proofread-waveform test:audio-cache test:voice-clone; do
+          for suite in test:compose test:compose-output test:compose-canvas test:toolbox test:proofread-waveform test:audio-cache test:voice-clone test:hw-detector; do
             npm run "$suite" || failed=1
           done
           exit "$failed"

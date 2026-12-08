@@ -11,7 +11,7 @@
 系统 SHALL 通过「带目标画质参数的黑帧试编码」在运行时真实探测硬件编码器可用性，而非仅检查 ffmpeg 编码器列表或嗅探平台/CPU 架构。探测规则：
 
 - 测试输入为 `lavfi color=black:s=640x360:d=0.1`（640×360 规避 NVENC 最小分辨率限制），输出 `-f null`，试编码成功即视为可用。
-- 候选编码器按平台确定：macOS 为 `h264_videotoolbox`；Windows 按 `h264_nvenc` > `h264_qsv` 优先级取第一个可用者；Linux 无候选。
+- 候选编码器按平台确定：macOS 为 `h264_videotoolbox`；Windows 按 `h264_nvenc` > `h264_qsv` 优先级取第一个可用者；Linux 经 PATH 中的系统 ffmpeg 探测 `h264_nvenc`（打包 ffmpeg 无硬件编码器，见 #611），且系统 ffmpeg 须同时编入 NVENC 与 libass 的 `ass` 滤镜。
 - VideoToolbox 先以恒定质量参数（`-q:v`）探测，失败则以码率参数二次探测，通过则标记为码率模式（覆盖 Intel Mac）。
 - QSV 以 `-global_quality` 探测，失败即视为不可用（不降级码率模式）。
 - 探测结果在主进程内存缓存整个会话，不持久化（避免用户更换显卡/驱动后结果过期）；渲染层经 IPC `subtitleMerge:getHwAccelInfo` 异步获取 `{ available, encoderId, encoderLabel, rateMode, platformSupported }`。
@@ -31,6 +31,16 @@
 - **WHEN** Windows 机器上 NVENC 与 QSV 试编码均失败
 - **THEN** 返回 `available=false`、`platformSupported=true`，UI 据此禁用硬件选项并说明原因
 
+#### Scenario: Linux 使用系统 ffmpeg 的 NVENC
+
+- **WHEN** Linux 机器 PATH 中存在编入 `h264_nvenc` 与 `ass` 滤镜的系统 ffmpeg，且黑帧试编码成功
+- **THEN** 返回 `available=true`、`encoderId=h264_nvenc`，正式合成使用该系统 ffmpeg；试编码或正式合成失败时回退打包 ffmpeg + `libx264`
+
+#### Scenario: Linux 无系统 ffmpeg
+
+- **WHEN** Linux 机器 PATH 中不存在系统 ffmpeg
+- **THEN** 返回 `available=false`、`platformSupported=false`，UI 隐藏控件，合成走打包 ffmpeg + CPU 编码
+
 #### Scenario: 同会话重复请求命中缓存
 
 - **WHEN** 渲染层在同一应用会话内第二次请求硬件加速信息
@@ -41,7 +51,7 @@
 合成输出行动条 SHALL 提供「编码方式」选择控件：`CPU`（默认）与 `硬件加速` 两项。可见性与状态规则：
 
 - 仅硬字幕烧录（hardcode）模式显示；软字幕封装（softmux）不编码，隐藏该控件。
-- Linux 平台（`platformSupported=false`）隐藏整个控件。
+- Linux 平台（`platformSupported=false`，即未找到系统 ffmpeg）隐藏整个控件；找到系统 ffmpeg 但 NVENC 不可用时禁用硬件项并说明。
 - 探测结果不可用或未返回时，硬件项呈禁用态并以 tooltip 说明原因；CPU 路径不受探测阻塞。
 - 探测到的编码器名称（如 NVIDIA NVENC、Intel QSV、VideoToolbox）SHALL 在界面（tooltip 或说明文案）中可见。
 - 控件措辞避免「GPU 加速」字样（与设置页 whisper 转录后端的既有命名区分）。
