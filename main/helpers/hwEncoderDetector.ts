@@ -5,6 +5,11 @@
  * （Windows 构建三家硬件编码器永远在列表里，能否真跑取决于用户显卡+驱动）或
  * 嗅探平台/CPU 架构（Intel Mac / Rosetta 等场景嗅探不可靠）。
  * 结果按进程会话缓存，不持久化（避免用户换显卡/升驱动后缓存过期）。
+ *
+ * Linux 例外（#611）：打包 ffmpeg 无硬件编码器，改为在 PATH 中查找系统
+ * ffmpeg 并只探测 h264_nvenc（VAAPI/QSV 在 Linux 上还需设备初始化，后续
+ * 单独评估）；系统 ffmpeg 还须带 libass 的 ass 滤镜，否则硬烧链跑不通。
+ * 找不到/不可用时与此前一致回退打包 ffmpeg + libx264。
  */
 
 import ffmpegStatic from 'ffmpeg-static';
@@ -16,8 +21,19 @@ import type {
   HwRateMode,
 } from '../../types/subtitleMerge';
 import { HW_QUALITY_MAPPING } from '../../types/subtitleMerge';
+import {
+  ffmpegOutputHasAssFilter,
+  ffmpegOutputHasEncoder,
+  findSystemFfmpeg,
+} from './systemFfmpeg';
 
-const ffmpegPath = ffmpegStatic.replace('app.asar', 'app.asar.unpacked');
+/** 打包 ffmpeg-static 二进制路径（macOS/Windows 探测与全局 CPU 回退用） */
+export const BUNDLED_FFMPEG_PATH = ffmpegStatic.replace(
+  'app.asar',
+  'app.asar.unpacked',
+);
+
+const ffmpegPath = BUNDLED_FFMPEG_PATH;
 
 export const HW_ENCODER_LABELS: Record<HwEncoderId, string> = {
   h264_videotoolbox: 'VideoToolbox',
@@ -103,11 +119,12 @@ function lastStderrLine(stderr: string): string {
 }
 
 function probeEncode(
+  binaryPath: string,
   encodeArgs: string[],
 ): Promise<{ ok: boolean; stderr: string }> {
   return new Promise((resolve) => {
     execFile(
-      ffmpegPath,
+      binaryPath,
       [
         ...PROBE_INPUT_ARGS,
         ...PROBE_FORMAT_ARGS,
@@ -124,15 +141,40 @@ function probeEncode(
   });
 }
 
+/** 执行 ffmpeg 并收集输出（能力清单查询用；失败不抛错，返回 ok=false） */
+function runFfmpegCapture(
+  binaryPath: string,
+  args: string[],
+): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      binaryPath,
+      args,
+      { timeout: PROBE_TIMEOUT_MS },
+      (err, stdout, stderr) => {
+        resolve({
+          ok: !err,
+          stdout: String(stdout || ''),
+          stderr: String(stderr || ''),
+        });
+      },
+    );
+  });
+}
+
 /**
  * 探测单个编码器：先恒定质量参数，VT 失败再码率参数（Intel Mac）；
  * NVENC/QSV 恒定质量失败即视为不可用（第一期不为其开码率分支）。
  */
 async function detectEncoder(
   encoderId: HwEncoderId,
+  binaryPath: string,
 ): Promise<{ rateMode: HwRateMode } | null> {
   const cqValue = HW_QUALITY_MAPPING[encoderId].cq.high;
-  const cqResult = await probeEncode(buildHwCqArgs(encoderId, cqValue));
+  const cqResult = await probeEncode(
+    binaryPath,
+    buildHwCqArgs(encoderId, cqValue),
+  );
   if (cqResult.ok) {
     return { rateMode: 'cq' };
   }
@@ -143,6 +185,7 @@ async function detectEncoder(
 
   if (encoderId === 'h264_videotoolbox') {
     const brResult = await probeEncode(
+      binaryPath,
       buildVtBitrateArgs(2_000_000, 3_000_000, 4_000_000),
     );
     if (brResult.ok) {
@@ -156,37 +199,110 @@ async function detectEncoder(
   return null;
 }
 
-/** 平台候选编码器（优先级序）；Linux 打包的静态 ffmpeg 无硬件编码器，本期不支持 */
-function platformCandidates(): HwEncoderId[] {
-  if (process.platform === 'darwin') return ['h264_videotoolbox'];
-  if (process.platform === 'win32') return ['h264_nvenc', 'h264_qsv'];
+/** 平台候选编码器（优先级序）；Linux 只经系统 ffmpeg 探测 NVENC */
+export function platformCandidates(
+  platform: NodeJS.Platform = process.platform,
+): HwEncoderId[] {
+  if (platform === 'darwin') return ['h264_videotoolbox'];
+  if (platform === 'win32') return ['h264_nvenc', 'h264_qsv'];
+  if (platform === 'linux') return ['h264_nvenc'];
   return [];
 }
 
-async function runDetection(): Promise<HwAccelInfo> {
-  const candidates = platformCandidates();
+export interface HwDetectionResult {
+  info: HwAccelInfo;
+  /** 探测成功的编码器应使用的 ffmpeg 二进制（不可用时为 null） */
+  ffmpegPath: string | null;
+}
+
+/**
+ * 执行一次完整探测。platform/pathEnv 可注入以便在 CI 中用假 ffmpeg
+ * 二进制验证 Linux 路径（真实 GPU 试编码只能在用户机器上通过）。
+ */
+export async function detectHwAccel(options?: {
+  platform?: NodeJS.Platform;
+  pathEnv?: string;
+  bundledPath?: string;
+}): Promise<HwDetectionResult> {
+  const platform = options?.platform ?? process.platform;
+  const bundledPath = options?.bundledPath ?? ffmpegPath;
+  const candidates = platformCandidates(platform);
   if (candidates.length === 0) {
-    logMessage(
-      '当前平台不支持合成硬件加速（打包 ffmpeg 无硬件编码器）',
-      'info',
-    );
-    return { available: false, platformSupported: false };
+    logMessage('当前平台不支持合成硬件加速', 'info');
+    return {
+      info: { available: false, platformSupported: false },
+      ffmpegPath: null,
+    };
+  }
+
+  // Linux：打包 ffmpeg 没有 NVENC，必须先找到系统 ffmpeg 并核对能力清单；
+  // 清单不全时试编码注定无意义。找不到系统 ffmpeg 时保持旧行为（隐藏控件）。
+  let binaryPath = bundledPath;
+  if (platform === 'linux') {
+    const systemPath = findSystemFfmpeg({
+      platform,
+      pathEnv: options?.pathEnv,
+    });
+    if (!systemPath) {
+      logMessage(
+        'Linux 未在 PATH 中找到系统 ffmpeg，合成硬件加速不可用（将使用打包 ffmpeg + CPU 编码）',
+        'info',
+      );
+      return {
+        info: { available: false, platformSupported: false },
+        ffmpegPath: null,
+      };
+    }
+    const [encoders, filters] = await Promise.all([
+      runFfmpegCapture(systemPath, ['-hide_banner', '-encoders']),
+      runFfmpegCapture(systemPath, ['-hide_banner', '-filters']),
+    ]);
+    if (
+      !encoders.ok ||
+      !ffmpegOutputHasEncoder(encoders.stdout + encoders.stderr, 'h264_nvenc')
+    ) {
+      logMessage(
+        `系统 ffmpeg(${systemPath}) 未编入 h264_nvenc，合成硬件加速不可用`,
+        'info',
+      );
+      return {
+        info: { available: false, platformSupported: true },
+        ffmpegPath: null,
+      };
+    }
+    if (
+      !filters.ok ||
+      !ffmpegOutputHasAssFilter(filters.stdout + filters.stderr)
+    ) {
+      logMessage(
+        `系统 ffmpeg(${systemPath}) 缺少 ass 字幕滤镜，合成硬件加速不可用`,
+        'info',
+      );
+      return {
+        info: { available: false, platformSupported: true },
+        ffmpegPath: null,
+      };
+    }
+    binaryPath = systemPath;
   }
 
   const started = Date.now();
   for (const encoderId of candidates) {
-    const result = await detectEncoder(encoderId);
+    const result = await detectEncoder(encoderId, binaryPath);
     if (result) {
       logMessage(
-        `硬件编码器探测完成(${Date.now() - started}ms): ${encoderId} / ${result.rateMode}`,
+        `硬件编码器探测完成(${Date.now() - started}ms): ${encoderId} / ${result.rateMode} (ffmpeg=${binaryPath})`,
         'info',
       );
       return {
-        available: true,
-        encoderId,
-        encoderLabel: HW_ENCODER_LABELS[encoderId],
-        rateMode: result.rateMode,
-        platformSupported: true,
+        info: {
+          available: true,
+          encoderId,
+          encoderLabel: HW_ENCODER_LABELS[encoderId],
+          rateMode: result.rateMode,
+          platformSupported: true,
+        },
+        ffmpegPath: binaryPath,
       };
     }
   }
@@ -194,7 +310,19 @@ async function runDetection(): Promise<HwAccelInfo> {
     `硬件编码器探测完成(${Date.now() - started}ms): 无可用编码器`,
     'info',
   );
-  return { available: false, platformSupported: true };
+  return {
+    info: { available: false, platformSupported: true },
+    ffmpegPath: null,
+  };
+}
+
+// 探测成功的编码器配套二进制（Linux 为系统 ffmpeg，其余为打包二进制）
+let detectedFfmpegPath: string | null = null;
+
+async function runDetection(): Promise<HwAccelInfo> {
+  const result = await detectHwAccel();
+  detectedFfmpegPath = result.info.available ? result.ffmpegPath : null;
+  return result.info;
 }
 
 // Promise 缓存：并发请求共享同一次探测，结果保留整个会话
@@ -209,9 +337,21 @@ export function getHwAccelInfo(): Promise<HwAccelInfo> {
       cachedDetection = null;
       return {
         available: false,
-        platformSupported: platformCandidates().length > 0,
+        platformSupported:
+          process.platform === 'linux'
+            ? findSystemFfmpeg() !== null
+            : platformCandidates().length > 0,
       };
     });
   }
   return cachedDetection;
+}
+
+/**
+ * 探测成功时编码器配套的 ffmpeg 二进制路径（Linux 为系统 ffmpeg）；
+ * 无可用硬件编码器时为 null，合成层据此回退打包 ffmpeg + CPU。
+ */
+export async function getHwFfmpegPath(): Promise<string | null> {
+  const info = await getHwAccelInfo();
+  return info.available ? detectedFfmpegPath : null;
 }

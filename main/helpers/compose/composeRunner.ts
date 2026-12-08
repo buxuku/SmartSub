@@ -31,6 +31,7 @@ import {
 } from '../../../types/subtitleMerge';
 import {
   getHwAccelInfo,
+  getHwFfmpegPath,
   buildHwCqArgs,
   buildVtBitrateArgs,
 } from '../hwEncoderDetector';
@@ -79,6 +80,11 @@ interface ResolvedVideoEncoding {
   args: string[];
   /** 硬件编码器仅接受 8-bit 4:2:0：滤镜链需追加 format=nv12 */
   needsNv12: boolean;
+  /**
+   * 执行本次编码的 ffmpeg 二进制。Linux 硬件编码用系统 ffmpeg（打包版
+   * 无 NVENC，见 #611）；其余情况（CPU / macOS / Windows）用打包二进制。
+   */
+  ffmpegPath: string;
 }
 
 /** 失败/取消后删除写了一半的输出文件，不留半成品 */
@@ -133,6 +139,7 @@ function buildCpuEncoding(
       COMPATIBLE_PIXEL_FORMAT,
     ],
     needsNv12: false,
+    ffmpegPath,
   };
 }
 
@@ -183,6 +190,16 @@ async function resolveVideoEncoding(params: {
     return buildCpuEncoding(videoQuality, videoHeight);
   }
   const encoderId = hwInfo.encoderId;
+  // Linux 的 NVENC 在系统 ffmpeg 里，正式合成必须用同一个二进制；
+  // 探测说可用但拿不到配套二进制（不应发生）时安全回落 CPU。
+  const hwFfmpegPath = await getHwFfmpegPath();
+  if (!hwFfmpegPath) {
+    logMessage(
+      '硬件加速不可用（无配套 ffmpeg 二进制），改用 CPU 编码',
+      'warning',
+    );
+    return buildCpuEncoding(videoQuality, videoHeight);
+  }
 
   if (hwInfo.rateMode === 'bitrate') {
     // VT 码率模式（Intel Mac，无恒定质量支持）：按源码率估算目标码率
@@ -216,6 +233,7 @@ async function resolveVideoEncoding(params: {
       encoder: encoderId,
       args: buildVtBitrateArgs(target, maxrate, bufsize),
       needsNv12: true,
+      ffmpegPath: hwFfmpegPath,
     };
   }
 
@@ -233,6 +251,7 @@ async function resolveVideoEncoding(params: {
     encoder: encoderId,
     args: buildHwCqArgs(encoderId, cq),
     needsNv12: true,
+    ffmpegPath: hwFfmpegPath,
   };
 }
 
@@ -287,6 +306,8 @@ function writeTempAssFile(assContent: string): string {
 interface PreparedHardSubtitle {
   plan: ComposePlanSubtitle;
   encoder: ResolvedVideoEncoding['encoder'];
+  /** 本次编码使用的 ffmpeg 二进制（硬件失败回退时切回打包二进制） */
+  ffmpegPath: string;
   tempFiles: string[];
   videoHeight: number;
   videoQuality: VideoQuality;
@@ -346,7 +367,7 @@ export async function runComposeJob(
   const runCommand = (
     build: () => ReturnType<typeof ffmpeg>,
     outPath: string,
-    opts?: { reportProgress?: boolean },
+    opts?: { reportProgress?: boolean; ffmpegPath?: string },
   ) =>
     new Promise<void>((resolve, reject) => {
       if (cancelled) {
@@ -354,6 +375,9 @@ export async function runComposeJob(
         return;
       }
       const command = build();
+      // fluent-ffmpeg 的二进制路径是全局缓存，逐条命令在启动前显式设置，
+      // 保证系统 ffmpeg（Linux 硬件编码）与打包 ffmpeg（CPU 回退）不串扰。
+      command.setFfmpegPath(opts?.ffmpegPath ?? ffmpegPath);
       command
         .on('start', (cmd) => {
           logMessage(`FFmpeg 命令: ${cmd}`, 'info');
@@ -407,8 +431,8 @@ export async function runComposeJob(
       command.save(outPath);
     });
 
-  /** 按计划组装并执行主命令 */
-  const runPlan = (plan: ComposePlan) =>
+  /** 按计划组装并执行主命令（planFfmpegPath 缺省为打包二进制） */
+  const runPlan = (plan: ComposePlan, planFfmpegPath?: string) =>
     runCommand(
       () => {
         const command = ffmpeg(plan.inputs[0]);
@@ -428,7 +452,7 @@ export async function runComposeJob(
         return command;
       },
       outputPath,
-      { reportProgress: true },
+      { reportProgress: true, ffmpegPath: planFfmpegPath ?? ffmpegPath },
     );
 
   try {
@@ -497,14 +521,14 @@ export async function runComposeJob(
 
     // ── 主命令（硬件编码失败自动回退 libx264 一次） ─────────────────────────
     try {
-      await runPlan(plan);
+      await runPlan(plan, prepared?.ffmpegPath);
     } catch (err) {
       const error = err as Error;
       if (error.message === MERGE_CANCELLED) throw error;
       if (prepared && prepared.encoder !== 'libx264') {
         cleanupPartialOutput(outputPath);
         logMessage(
-          `硬件编码(${prepared.encoder})失败，自动切换 CPU 编码重试: ${error.message}`,
+          `硬件编码(${prepared.encoder})失败，自动切换 CPU 编码重试(打包 ffmpeg + libx264): ${error.message}`,
           'warning',
         );
         emit({
@@ -536,7 +560,9 @@ export async function runComposeJob(
           },
           planOptions,
         );
-        await runPlan(fallbackPlan);
+        // 回退必须连二进制一起切回打包 ffmpeg：Linux 的硬件尝试用的是
+        // 系统 ffmpeg，只换编码参数可能继续踩系统版的兼容问题（#611）。
+        await runPlan(fallbackPlan, ffmpegPath);
       } else {
         throw error;
       }
@@ -671,6 +697,7 @@ async function prepareHardSubtitle(
       needsNv12: encoding.needsNv12,
     },
     encoder: encoding.encoder,
+    ffmpegPath: encoding.ffmpegPath,
     tempFiles,
     videoHeight,
     videoQuality,
