@@ -9,6 +9,7 @@
 
 import fs from 'fs';
 import { reserveToolboxOutput, writeToolboxOutput } from './outputPath';
+import { retimeFormattedSubtitle } from './subtitleSyncFormats';
 import path from 'path';
 import {
   FRAMERATE_RATIO_PRESETS,
@@ -117,31 +118,40 @@ export async function executeSubtitleSync(
     }
 
     const buffer = await fs.promises.readFile(filePath);
-    const { text, detectedEncoding } = decodeBufferToString(buffer);
+    const { text, detectedEncoding } = decodeBufferToString(buffer, undefined, {
+      preserveLineEndings: true,
+    });
     const format = detectSubtitleFormatFromContent(filePath, text);
-    const cues = parseSubtitleCues(text, format);
-
-    if (cues.length === 0) {
-      return {
-        success: false,
-        outputPath: '',
-        cuesCount: 0,
-        error: 'No valid subtitle cues found',
-      };
+    let outputContent: string;
+    let cuesCount: number;
+    let inputCuesCount = 0;
+    if (format === 'vtt' || format === 'ass') {
+      const unchangedOffset =
+        config.mode === 'offset' && (config.offsetMs ?? 0) === 0;
+      const retimed = retimeFormattedSubtitle(text, format, (timing) => {
+        inputCuesCount++;
+        return unchangedOffset
+          ? timing
+          : syncCues([{ ...timing, text: '' }], config, format)[0];
+      });
+      outputContent = retimed.text;
+      cuesCount = retimed.cuesCount;
+    } else {
+      const cues = parseSubtitleCues(text, format);
+      inputCuesCount = cues.length;
+      const updatedCues = inputCuesCount ? syncCues(cues, config, format) : [];
+      outputContent = serializeSubtitleCues(updatedCues, format);
+      cuesCount = updatedCues.length;
     }
 
-    const updatedCues = syncCues(cues, config, format);
-    const outputContent = serializeSubtitleCues(
-      updatedCues,
-      format as SubtitleFormat,
-    );
-
-    if (updatedCues.length === 0) {
+    if (cuesCount === 0) {
       return {
         success: false,
         outputPath: '',
         cuesCount: 0,
-        error: 'All subtitle cues end before or at zero after the offset',
+        error: inputCuesCount
+          ? 'All subtitle cues end before or at zero after the offset'
+          : 'No valid subtitle cues found',
       };
     }
 
@@ -156,6 +166,7 @@ export async function executeSubtitleSync(
     const outBuf = encodeStringToBuffer(
       outputContent,
       detectedEncoding.toLowerCase().includes('bom') ? 'utf-8-bom' : 'utf-8',
+      { preserveLineEndings: format === 'vtt' || format === 'ass' },
     );
 
     await writeToolboxOutput(targetOutput, outBuf);
@@ -163,7 +174,7 @@ export async function executeSubtitleSync(
     return {
       success: true,
       outputPath: targetOutput,
-      cuesCount: updatedCues.length,
+      cuesCount,
     };
   } catch (err: any) {
     return {
