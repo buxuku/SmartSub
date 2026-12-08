@@ -68,14 +68,18 @@ async function listen(server) {
 
 function respond(label) {
   return (req, res) => {
-    const chunks = [];
-    req.on('data', (chunk) => chunks.push(chunk));
+    let rawBody = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      rawBody += chunk;
+    });
     req.on('end', () => {
       requests.push({ label, method: req.method, url: req.url });
-      requestDetails.push({
-        body: JSON.parse(Buffer.concat(chunks).toString()),
-        headers: req.headers,
-      });
+      const body = rawBody ? JSON.parse(rawBody) : undefined;
+      requestDetails.push({ body, headers: req.headers });
+      const deepseekThinking =
+        body?.model === 'deepseek-v4-pro' &&
+        body?.thinking?.type !== 'disabled';
       res.setHeader('Content-Type', 'application/json');
       res.end(
         JSON.stringify({
@@ -90,6 +94,9 @@ function respond(label) {
               message: {
                 role: 'assistant',
                 content: JSON.stringify({ 1: translatedText }),
+                ...(deepseekThinking
+                  ? { reasoning_content: 'fixture reasoning' }
+                  : {}),
               },
             },
           ],
@@ -283,6 +290,36 @@ async function main() {
       assert.equal(directLookups, 0);
     },
   );
+  for (const enableThinking of [false, true]) {
+    await check(
+      `DeepSeek V4 test translation: thinking switch is ${enableThinking}`,
+      async () => {
+        const result = await testTranslation(
+          provider({
+            id: 'deepseek',
+            name: 'DeepSeek',
+            type: 'deepseek',
+            apiUrl: 'http://api.deepseek.com/v1',
+            modelName: 'deepseek-v4-pro',
+            structuredOutput: 'json_object',
+            enableThinking,
+          }),
+          'en',
+          'zh',
+        );
+        assert.equal(result.translation, translatedText);
+        assert.equal(requests.length, 1);
+        assert.equal(requests[0].label, 'proxy-a');
+        assert.equal(new URL(requests[0].url).pathname, '/v1/chat/completions');
+        assert.deepEqual(
+          requestDetails[0]?.body?.thinking,
+          enableThinking ? undefined : { type: 'disabled' },
+        );
+        assert.equal(result.analysis.thinking_enabled, enableThinking);
+      },
+    );
+  }
+
   await check(
     'testTranslation loads saved temperature and headers in every output mode',
     async () => {
