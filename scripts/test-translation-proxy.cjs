@@ -6,10 +6,14 @@ const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const Module = require('node:module');
+const os = require('node:os');
 const path = require('node:path');
 const ts = require('typescript');
 
 const repoRoot = path.resolve(__dirname, '..');
+const testDirectory = fs.mkdtempSync(
+  path.join(os.tmpdir(), 'smartsub-translation-parameters-'),
+);
 const testHost = 'smartsub-translation-proxy.invalid';
 const translatedText = '\u4f60\u597d';
 const originalLoad = Module._load;
@@ -24,7 +28,7 @@ const originalConsole = {
 };
 const logs = [];
 const requests = [];
-const requestBodies = [];
+const requestDetails = [];
 const servers = [];
 const agents = new Set();
 let settings = {};
@@ -72,7 +76,7 @@ function respond(label) {
     req.on('end', () => {
       requests.push({ label, method: req.method, url: req.url });
       const body = rawBody ? JSON.parse(rawBody) : undefined;
-      requestBodies.push(body);
+      requestDetails.push({ body, headers: req.headers });
       const deepseekThinking =
         body?.model === 'deepseek-v4-pro' &&
         body?.thinking?.type !== 'disabled';
@@ -113,7 +117,11 @@ function createProxy(label) {
 }
 
 async function main() {
-  if (process.versions.electron) await require('electron').app.whenReady();
+  if (process.versions.electron) {
+    const { app } = require('electron');
+    app.setPath('userData', testDirectory);
+    await app.whenReady();
+  }
   const proxyModules = {
     'http-proxy-agent': await import('http-proxy-agent'),
     'https-proxy-agent': await import('https-proxy-agent'),
@@ -128,8 +136,9 @@ async function main() {
       return {
         app: {
           getAppPath: () => repoRoot,
-          getPath: () => path.join(repoRoot, 'node_modules/.cache'),
+          getPath: () => testDirectory,
         },
+        ipcMain: { handle() {} },
         BrowserWindow: { getAllWindows: () => [] },
       };
     if (absolute === path.join(repoRoot, 'main/helpers/store'))
@@ -186,6 +195,9 @@ async function main() {
   } = require('../main/helpers/network/proxyManager.ts');
   const { testTranslation } = require('../main/translate/index.ts');
   const {
+    configurationManager,
+  } = require('../main/service/configurationManager.ts');
+  const {
     TRANSLATOR_MAP,
   } = require('../main/translate/services/translationProvider.ts');
   const {
@@ -209,7 +221,7 @@ async function main() {
   }
 
   async function check(name, run) {
-    requests.length = requestBodies.length = logs.length = directLookups = 0;
+    requests.length = requestDetails.length = logs.length = directLookups = 0;
     configure({ proxyMode: 'custom', proxyUrl: proxyA });
     console.log = console.warn = console.error = noop;
     try {
@@ -300,7 +312,7 @@ async function main() {
         assert.equal(requests[0].label, 'proxy-a');
         assert.equal(new URL(requests[0].url).pathname, '/v1/chat/completions');
         assert.deepEqual(
-          requestBodies[0]?.thinking,
+          requestDetails[0]?.body?.thinking,
           enableThinking ? undefined : { type: 'disabled' },
         );
         assert.equal(result.analysis.thinking_enabled, enableThinking);
@@ -308,6 +320,64 @@ async function main() {
     );
   }
 
+  await check(
+    'testTranslation loads saved temperature and headers in every output mode',
+    async () => {
+      const config = {
+        headerParameters: { 'X-Translation-Test': 'saved-header' },
+        bodyParameters: { temperature: 1, max_tokens: 128 },
+        configVersion: '1.2.0',
+        lastModified: 1,
+      };
+      const baseProvider = provider({ id: 'saved-parameters', type: 'openai' });
+      await configurationManager.saveConfiguration(baseProvider.id, config);
+      for (const mode of ['disabled', 'json_object', 'json_schema']) {
+        const result = await testTranslation(
+          { ...baseProvider, structuredOutput: mode },
+          'en',
+          'zh',
+        );
+        assert.equal(result.translation, translatedText);
+        const { body, headers } = requestDetails.at(-1);
+        assert.equal(body.temperature, 1);
+        assert.equal(body.max_tokens, 128);
+        assert.equal(headers['x-translation-test'], 'saved-header');
+        assert.equal(
+          body.response_format?.type,
+          mode === 'disabled' ? undefined : mode,
+        );
+      }
+      assert.equal(requests.length, 3);
+      assert.equal(baseProvider.customParameters, undefined);
+      assert.deepEqual(
+        await configurationManager.getConfiguration(baseProvider.id),
+        config,
+      );
+    },
+  );
+  await check(
+    'testTranslation reads parameter edits and deletion on the next test',
+    async () => {
+      const baseProvider = provider({ id: 'saved-parameters', type: 'openai' });
+      await configurationManager.saveConfiguration(baseProvider.id, {
+        headerParameters: {},
+        bodyParameters: { temperature: 0 },
+        configVersion: '1.2.0',
+        lastModified: 2,
+      });
+      await testTranslation(baseProvider, 'en', 'zh');
+      assert.equal(requestDetails.at(-1).body.temperature, 0);
+      assert.equal(
+        requestDetails.at(-1).headers['x-translation-test'],
+        undefined,
+      );
+      await configurationManager.deleteConfiguration(baseProvider.id);
+      await testTranslation(baseProvider, 'en', 'zh');
+      assert.equal(requestDetails.at(-1).body.temperature, 0.3);
+      assert.equal(requestDetails.at(-1).body.max_tokens, undefined);
+      assert.equal(requests.length, 2);
+    },
+  );
   await check(
     'legacy useBatchTranslation flag still accepts structured results',
     async () => {
@@ -488,6 +558,7 @@ async function cleanup() {
       return new Promise((resolve) => server.close(resolve));
     }),
   );
+  fs.rmSync(testDirectory, { recursive: true, force: true });
 }
 
 const watchdog = setTimeout(() => {
