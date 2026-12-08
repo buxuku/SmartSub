@@ -11,6 +11,7 @@
 
 import ffmpegStatic from 'ffmpeg-static';
 import ffmpeg from 'fluent-ffmpeg';
+import { spawn } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -45,6 +46,7 @@ import {
 import { buildAssStyleLine } from '../assStyleBuilder';
 import { translatedAssFilter } from '../assCanvas';
 import {
+  buildComposeFfmpegArgs,
   buildComposePlan,
   type ComposePlan,
   type ComposePlanSubtitle,
@@ -336,13 +338,14 @@ export async function runComposeJob(
   const publication = new AbortController();
   const tempFiles: string[] = [];
   let cancelled = false;
-  let currentCommand: ReturnType<typeof ffmpeg> | null = null;
+  /** 当前正在执行的 ffmpeg 的终止入口（fluent 与直跑两种执行方式共用） */
+  let currentKill: (() => void) | null = null;
 
   ctx.setCancel(() => {
     cancelled = true;
     publication.abort();
     try {
-      currentCommand?.kill('SIGKILL');
+      currentKill?.();
       logMessage('合成作业已被用户取消', 'warning');
     } catch (error) {
       logMessage(`取消合成失败: ${error}`, 'warning');
@@ -363,11 +366,17 @@ export async function runComposeJob(
   // 视频总时长（秒）：进度分母（progress.percent 不可用时按 timemark 自算）
   let totalDurationSec = 0;
 
-  /** 执行一次 ffmpeg（prep 或主命令）。取消 → reject MERGE_CANCELLED。 */
+  /**
+   * 用 fluent-ffmpeg 执行一次打包 ffmpeg 命令（prep 或主命令）。
+   * fluent 的二进制路径与编码器/格式能力清单都是进程级共享缓存，
+   * 因此这里恒用打包二进制；外部（系统）ffmpeg 一律走 runDirectFfmpeg，
+   * 绝不写进 fluent 的共享状态（#613 审查 P1）。
+   * 取消 → reject MERGE_CANCELLED。
+   */
   const runCommand = (
     build: () => ReturnType<typeof ffmpeg>,
     outPath: string,
-    opts?: { reportProgress?: boolean; ffmpegPath?: string },
+    opts?: { reportProgress?: boolean },
   ) =>
     new Promise<void>((resolve, reject) => {
       if (cancelled) {
@@ -375,9 +384,7 @@ export async function runComposeJob(
         return;
       }
       const command = build();
-      // fluent-ffmpeg 的二进制路径是全局缓存，逐条命令在启动前显式设置，
-      // 保证系统 ffmpeg（Linux 硬件编码）与打包 ffmpeg（CPU 回退）不串扰。
-      command.setFfmpegPath(opts?.ffmpegPath ?? ffmpegPath);
+      command.setFfmpegPath(ffmpegPath);
       command
         .on('start', (cmd) => {
           logMessage(`FFmpeg 命令: ${cmd}`, 'info');
@@ -411,11 +418,11 @@ export async function runComposeJob(
           });
         })
         .on('end', () => {
-          currentCommand = null;
+          currentKill = null;
           resolve();
         })
         .on('error', (err, _stdout, stderr) => {
-          currentCommand = null;
+          currentKill = null;
           if (cancelled) {
             cleanupPartialOutput(outPath);
             reject(new Error(MERGE_CANCELLED));
@@ -427,13 +434,108 @@ export async function runComposeJob(
           logFfmpegFailureOutput(stderr);
           reject(withFfmpegFailureReason(err, stderr));
         });
-      currentCommand = command;
+      currentKill = () => command.kill('SIGKILL');
       command.save(outPath);
     });
 
-  /** 按计划组装并执行主命令（planFfmpegPath 缺省为打包二进制） */
-  const runPlan = (plan: ComposePlan, planFfmpegPath?: string) =>
-    runCommand(
+  /**
+   * 用给定的外部 ffmpeg 二进制直跑主命令（Linux 系统 ffmpeg 的硬件编码）。
+   *
+   * 不经过 fluent-ffmpeg：它的二进制路径与 -encoders/-formats 能力清单是
+   * 进程级共享缓存，写入系统 ffmpeg 会污染转写抽音频、配音等其它工作流
+   * （路径被沿用、能力清单不按二进制区分，见 #613 审查 P1）。直跑只用
+   * child_process，进度从 stderr 的 Duration/time=/size= 行解析，语义与
+   * fluent 分支的进度事件保持一致；失败同样清理半成品并带真实原因。
+   */
+  const runDirectFfmpeg = (
+    binaryPath: string,
+    args: string[],
+    outPath: string,
+  ) =>
+    new Promise<void>((resolve, reject) => {
+      if (cancelled) {
+        reject(new Error(MERGE_CANCELLED));
+        return;
+      }
+      logMessage(`FFmpeg 命令: ${binaryPath} ${args.join(' ')}`, 'info');
+      const proc = spawn(binaryPath, args, { windowsHide: true });
+      currentKill = () => proc.kill('SIGKILL');
+      let stderrText = '';
+      let lineBuffer = '';
+      const handleLine = (line: string) => {
+        const duration = /Duration:\s*(\d{2,}:\d{2}:\d{2}(?:\.\d+)?)/.exec(
+          line,
+        );
+        if (duration) {
+          const parsed = timemarkToSeconds(duration[1]);
+          if (parsed > 0) totalDurationSec = parsed;
+        }
+        const time = /(?:^|\s)time=(\d{2,}:\d{2}:\d{2}(?:\.\d+)?)/.exec(line);
+        if (!time) return;
+        const size = /(?:^|\s)size=\s*(\d+)\s*KiB/i.exec(line);
+        const timemark = time[1];
+        const percent =
+          totalDurationSec > 0
+            ? (timemarkToSeconds(timemark) / totalDurationSec) * 100
+            : 0;
+        emit({
+          percent: Math.min(Math.max(percent, 0), 99),
+          timeMark: timemark,
+          targetSize: size ? Number(size[1]) : 0,
+          status: 'processing',
+        });
+      };
+      proc.stderr?.on('data', (chunk: Buffer) => {
+        const text = chunk.toString();
+        stderrText = (stderrText + text).slice(-512 * 1024);
+        lineBuffer += text;
+        const lines = lineBuffer.split(/[\r\n]+/);
+        lineBuffer = lines.pop() ?? '';
+        for (const line of lines) handleLine(line);
+      });
+      proc.on('error', (err) => {
+        currentKill = null;
+        if (cancelled) {
+          cleanupPartialOutput(outPath);
+          reject(new Error(MERGE_CANCELLED));
+          return;
+        }
+        cleanupPartialOutput(outPath);
+        reject(err);
+      });
+      proc.on('close', (code) => {
+        currentKill = null;
+        if (lineBuffer) handleLine(lineBuffer);
+        if (cancelled) {
+          cleanupPartialOutput(outPath);
+          reject(new Error(MERGE_CANCELLED));
+          return;
+        }
+        if (code === 0) {
+          resolve();
+          return;
+        }
+        cleanupPartialOutput(outPath);
+        logFfmpegFailureOutput(stderrText);
+        reject(
+          withFfmpegFailureReason(
+            new Error(`ffmpeg exited with code ${code ?? -1}: `),
+            stderrText,
+          ),
+        );
+      });
+    });
+
+  /** 按计划组装并执行主命令（外部二进制走直跑隔离，其余走打包 ffmpeg） */
+  const runPlan = (plan: ComposePlan, planFfmpegPath?: string) => {
+    if (planFfmpegPath && planFfmpegPath !== ffmpegPath) {
+      return runDirectFfmpeg(
+        planFfmpegPath,
+        buildComposeFfmpegArgs(plan, outputPath),
+        outputPath,
+      );
+    }
+    return runCommand(
       () => {
         const command = ffmpeg(plan.inputs[0]);
         for (const input of plan.inputs.slice(1)) command.input(input);
@@ -452,8 +554,9 @@ export async function runComposeJob(
         return command;
       },
       outputPath,
-      { reportProgress: true, ffmpegPath: planFfmpegPath ?? ffmpegPath },
+      { reportProgress: true },
     );
+  };
 
   try {
     if (subtitle.mode === 'hard') assertValidSubtitleStyle(subtitle.style);
