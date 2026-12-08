@@ -178,6 +178,73 @@ async function run(): Promise<void> {
     undefined,
     'map: deepseek → no param (model-choice based)',
   );
+  const deepseekProvider = {
+    id: 'deepseek',
+    apiUrl: 'https://api.deepseek.com/v1',
+    modelName: 'deepseek-v4-pro',
+  };
+  for (const modelName of [
+    'deepseek-v4-pro',
+    'deepseek-flash',
+    'deepseek-v4-flash',
+    'deepseek-v4-flash-vision-exp',
+  ]) {
+    eq(
+      resolveThinkingParams({ ...deepseekProvider, modelName }),
+      { thinking: { type: 'disabled' } },
+      `map: official DeepSeek ${modelName} disables thinking`,
+    );
+  }
+  eq(
+    resolveThinkingParams({ ...deepseekProvider, id: 'openai_custom' }),
+    { thinking: { type: 'disabled' } },
+    'map: custom provider pointing to the official DeepSeek host',
+  );
+  eq(
+    resolveThinkingParams({ ...deepseekProvider, enableThinking: true }),
+    undefined,
+    'map: explicit on uses the official DeepSeek model default',
+  );
+  const deepseekWithExplicitEffort = {
+    ...deepseekProvider,
+    customParameters: {
+      bodyParameters: { reasoning_effort: 'low' },
+      headerParameters: {},
+      configVersion: '1',
+      lastModified: 0,
+    },
+  };
+  eq(
+    resolveThinkingParams(deepseekWithExplicitEffort),
+    undefined,
+    'map: explicit DeepSeek reasoning_effort is not superseded by thinking',
+  );
+  for (const apiUrl of [
+    'https://proxy.example/api.deepseek.com/v1',
+    'https://api.deepseek.com.example/v1',
+  ]) {
+    eq(
+      resolveThinkingParams({ ...deepseekProvider, apiUrl }),
+      undefined,
+      'map: DeepSeek configuration does not send native parameters to proxies',
+    );
+  }
+  eq(
+    resolveThinkingParams({
+      ...deepseekProvider,
+      modelName: 'deepseek-reasoner',
+    }),
+    undefined,
+    'map: legacy DeepSeek reasoner preserves model selection',
+  );
+  eq(
+    resolveThinkingParams({
+      ...deepseekProvider,
+      modelName: 'deepseek-chat',
+    }),
+    undefined,
+    'map: legacy DeepSeek chat preserves model selection',
+  );
   eq(
     resolveThinkingParams({
       id: 'DeerAPI',
