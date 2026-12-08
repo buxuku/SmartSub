@@ -24,6 +24,7 @@ const originalConsole = {
 };
 const logs = [];
 const requests = [];
+const requestBodies = [];
 const servers = [];
 const agents = new Set();
 let settings = {};
@@ -63,9 +64,18 @@ async function listen(server) {
 
 function respond(label) {
   return (req, res) => {
-    req.resume();
+    let rawBody = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      rawBody += chunk;
+    });
     req.on('end', () => {
       requests.push({ label, method: req.method, url: req.url });
+      const body = rawBody ? JSON.parse(rawBody) : undefined;
+      requestBodies.push(body);
+      const deepseekThinking =
+        body?.model === 'deepseek-v4-pro' &&
+        body?.thinking?.type !== 'disabled';
       res.setHeader('Content-Type', 'application/json');
       res.end(
         JSON.stringify({
@@ -80,6 +90,9 @@ function respond(label) {
               message: {
                 role: 'assistant',
                 content: JSON.stringify({ 1: translatedText }),
+                ...(deepseekThinking
+                  ? { reasoning_content: 'fixture reasoning' }
+                  : {}),
               },
             },
           ],
@@ -196,7 +209,7 @@ async function main() {
   }
 
   async function check(name, run) {
-    requests.length = logs.length = directLookups = 0;
+    requests.length = requestBodies.length = logs.length = directLookups = 0;
     configure({ proxyMode: 'custom', proxyUrl: proxyA });
     console.log = console.warn = console.error = noop;
     try {
@@ -265,6 +278,36 @@ async function main() {
       assert.equal(directLookups, 0);
     },
   );
+  for (const enableThinking of [false, true]) {
+    await check(
+      `DeepSeek V4 test translation: thinking switch is ${enableThinking}`,
+      async () => {
+        const result = await testTranslation(
+          provider({
+            id: 'deepseek',
+            name: 'DeepSeek',
+            type: 'deepseek',
+            apiUrl: 'http://api.deepseek.com/v1',
+            modelName: 'deepseek-v4-pro',
+            structuredOutput: 'json_object',
+            enableThinking,
+          }),
+          'en',
+          'zh',
+        );
+        assert.equal(result.translation, translatedText);
+        assert.equal(requests.length, 1);
+        assert.equal(requests[0].label, 'proxy-a');
+        assert.equal(new URL(requests[0].url).pathname, '/v1/chat/completions');
+        assert.deepEqual(
+          requestBodies[0]?.thinking,
+          enableThinking ? undefined : { type: 'disabled' },
+        );
+        assert.equal(result.analysis.thinking_enabled, enableThinking);
+      },
+    );
+  }
+
   await check(
     'legacy useBatchTranslation flag still accepts structured results',
     async () => {

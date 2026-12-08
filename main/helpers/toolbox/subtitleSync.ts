@@ -21,6 +21,7 @@ import {
   parseSubtitleCues,
   serializeSubtitleCues,
   type SubtitleCue,
+  type SubtitleFormat,
 } from '../subtitleFormats';
 import type {
   SubtitleSyncConfig,
@@ -30,6 +31,7 @@ import type {
 export function syncCues(
   cues: SubtitleCue[],
   config: SubtitleSyncConfig,
+  format?: SubtitleFormat,
 ): SubtitleCue[] {
   const {
     mode,
@@ -58,13 +60,22 @@ export function syncCues(
   )
     throw new Error('Anchor timestamps must be finite and increasing');
 
-  return cues.map((cue) => {
+  return cues.flatMap((cue) => {
     let newStart = cue.startMs;
     let newEnd = cue.endMs;
 
     if (mode === 'offset') {
       newStart = Math.max(0, cue.startMs + offsetMs);
-      newEnd = Math.max(newStart + 10, cue.endMs + offsetMs);
+      const shiftedEnd = cue.endMs + offsetMs;
+      // A cue wholly before the new timeline has no visible part.
+      if (offsetMs < 0 && shiftedEnd <= 0) return [];
+      newEnd =
+        offsetMs < 0 && shiftedEnd > newStart
+          ? format === 'ass'
+            ? // ASS stores centiseconds; don't serialize a visible cue at zero duration.
+              Math.max(shiftedEnd, (Math.floor(newStart / 10) + 1) * 10)
+            : shiftedEnd
+          : Math.max(newStart + 10, shiftedEnd);
     } else if (mode === 'scale') {
       newStart = Math.max(0, scale(cue.startMs));
       newEnd = Math.max(newStart + 10, scale(cue.endMs));
@@ -113,18 +124,22 @@ export async function executeSubtitleSync(
     const format = detectSubtitleFormatFromContent(filePath, text);
     let outputContent: string;
     let cuesCount: number;
+    let inputCuesCount = 0;
     if (format === 'vtt' || format === 'ass') {
       const unchangedOffset =
         config.mode === 'offset' && (config.offsetMs ?? 0) === 0;
-      const retimed = retimeFormattedSubtitle(text, format, (timing) =>
-        unchangedOffset
+      const retimed = retimeFormattedSubtitle(text, format, (timing) => {
+        inputCuesCount++;
+        return unchangedOffset
           ? timing
-          : syncCues([{ ...timing, text: '' }], config)[0],
-      );
+          : syncCues([{ ...timing, text: '' }], config, format)[0];
+      });
       outputContent = retimed.text;
       cuesCount = retimed.cuesCount;
     } else {
-      const updatedCues = syncCues(parseSubtitleCues(text, format), config);
+      const cues = parseSubtitleCues(text, format);
+      inputCuesCount = cues.length;
+      const updatedCues = inputCuesCount ? syncCues(cues, config, format) : [];
       outputContent = serializeSubtitleCues(updatedCues, format);
       cuesCount = updatedCues.length;
     }
@@ -134,7 +149,9 @@ export async function executeSubtitleSync(
         success: false,
         outputPath: '',
         cuesCount: 0,
-        error: 'No valid subtitle cues found',
+        error: inputCuesCount
+          ? 'All subtitle cues end before or at zero after the offset'
+          : 'No valid subtitle cues found',
       };
     }
 
