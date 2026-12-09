@@ -89,6 +89,11 @@ async function run(): Promise<void> {
     'map: atlascloud passthrough of an OpenAI model → no thinking param',
   );
   eq(
+    resolveThinkingParams({ id: 'atlascloud', modelName: 'deepseek-ai/deepseek-v4-flash' }),
+    { enable_thinking: false },
+    'map: atlascloud-hosted DeepSeek V4 → enable_thinking false (not the official-API thinking param)',
+  );
+  eq(
     resolveThinkingParams({
       id: 'openai_456',
       apiUrl: 'https://ark.cn-beijing.volces.com/api/v3',
