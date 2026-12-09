@@ -15,7 +15,10 @@
  * 主进程与渲染层 UI 提示共用单一来源，此处 re-export 供服务层使用。
  */
 
-import { isThinkingOnlyModelName } from '../../types/provider';
+import {
+  isThinkingOnlyModelName,
+  type CustomParameterConfig,
+} from '../../types/provider';
 import type { TranslationResponseMeta } from '../translate/types';
 
 export { isThinkingOnlyModelName };
@@ -28,6 +31,7 @@ export interface ThinkingControlProvider {
   apiUrl?: string;
   modelName?: string;
   enableThinking?: boolean;
+  customParameters?: CustomParameterConfig;
 }
 
 // ============================================================
@@ -78,6 +82,19 @@ function matchesUrl(provider: ThinkingControlProvider, needle: string) {
   return provider.apiUrl?.toLowerCase().includes(needle) ?? false;
 }
 
+function isOfficialDeepSeekUrl(apiUrl?: string): boolean {
+  if (!apiUrl) return false;
+  try {
+    return new URL(apiUrl).hostname === 'api.deepseek.com';
+  } catch {
+    return false;
+  }
+}
+
+// 当前支持切换思考的官方模型，包括仍受支持的 V4 Flash 旧别名。
+const DEEPSEEK_TOGGLE_MODELS =
+  /^deepseek-(?:flash|v4-(?:pro|flash(?:-vision-exp)?))$/;
+
 /** o1/o3/o4 系推理模型（避免误伤 gpt-4o 等含 "o" 型号，锚定开头） */
 const O_SERIES_MODEL_REGEX = /^o[134]([.:-]|$)/;
 
@@ -91,7 +108,7 @@ const GEMINI_NONE_UNSUPPORTED_MODEL_REGEX =
 /**
  * 解析应注入请求体的思考关闭参数。
  * 返回 undefined 表示不干预：开关为开、纯思考模型、已缓存拒绝、或未命中映射
- * （deepseek 靠选模型控制思考、DeerAPI 等聚合商与未知自定义服务商不发参数）。
+ * （旧版 DeepSeek、DeerAPI 等聚合商与未知自定义服务商不发参数）。
  */
 export function resolveThinkingParams(
   provider: ThinkingControlProvider,
@@ -136,10 +153,15 @@ export function resolveThinkingParams(
     if (GEMINI_NONE_UNSUPPORTED_MODEL_REGEX.test(model)) return undefined;
     return { reasoning_effort: 'none' };
   }
-  // deepseek 官方无思考参数：deepseek-chat 不思考 / deepseek-reasoner 必思考，
-  // 「关闭思考」由 UI 引导换模型（design D6）
-  if (id === 'deepseek' || matchesUrl(provider, 'api.deepseek.com')) {
-    return undefined;
+  const isOfficialDeepSeek = isOfficialDeepSeekUrl(provider.apiUrl);
+  if (id === 'deepseek' || isOfficialDeepSeek) {
+    // 官方 V4 默认开启思考；旧型号、第三方端点保留原有行为。
+    // 官方的 thinking 优先于 reasoning_effort，因此不要覆盖用户显式配置的后者。
+    return isOfficialDeepSeek &&
+      DEEPSEEK_TOGGLE_MODELS.test(model) &&
+      provider.customParameters?.bodyParameters?.reasoning_effort === undefined
+      ? { thinking: { type: 'disabled' } }
+      : undefined;
   }
   // 型号嗅探（OpenAI 官方/Azure 部署/聚合商透传均适用，design D9）
   if (GPT_5_6_MODEL_REGEX.test(model)) {

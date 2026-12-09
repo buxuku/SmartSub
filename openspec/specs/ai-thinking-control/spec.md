@@ -22,7 +22,7 @@ AI 翻译请求的思考模式控制：字幕翻译场景思考几乎零质量�
 
 ### Requirement: 服务商感知参数映射
 
-思考禁用逻辑 SHALL 按服务商 id、apiUrl、modelName 嗅探下发对应参数：qwen/dashscope、siliconflow 与 Atlas Cloud（透传 `openai/` 前缀型号时除外）用 `enable_thinking: false`；火山方舟 URL 用 `thinking: {type: "disabled"}`；ollama 用顶层 `think: false`；Gemini 用 `reasoning_effort: "none"`；型号命中 gpt-5 系用 `reasoning_effort: "minimal"`、o 系推理模型用 `reasoning_effort: "low"`。未命中任何映射规则的服务商（含 deepseek、DeerAPI、未知自定义服务商）MUST 不下发思考参数。
+思考禁用逻辑 SHALL 按服务商 id、apiUrl、modelName 嗅探下发对应参数：qwen/dashscope、siliconflow 与 Atlas Cloud（透传 `openai/` 前缀型号时除外）用 `enable_thinking: false`；火山方舟 URL 用 `thinking: {type: "disabled"}`；ollama 用顶层 `think: false`；Gemini 用 `reasoning_effort: "none"`；型号命中 gpt-5 系用 `reasoning_effort: "minimal"`、o 系推理模型用 `reasoning_effort: "low"`。官方 DeepSeek API 上支持切换的 V4 系列模型用 `thinking: {type: "disabled"}`；未命中任何映射规则的服务商（含旧版 DeepSeek、DeerAPI、未知自定义服务商）MUST 不下发思考参数。
 
 #### Scenario: qwen 下发布尔参数
 
@@ -33,6 +33,12 @@ AI 翻译请求的思考模式控制：字幕翻译场景思考几乎零质量�
 
 - **WHEN** 通过 apiUrl 含 volces.com 的自定义服务商翻译且开关为关
 - **THEN** 请求体包含 `thinking: {"type": "disabled"}`
+
+#### Scenario: 官方 DeepSeek V4 关闭思考
+
+- **WHEN** 关闭思考开关并在 `api.deepseek.com` 使用 DeepSeek V4 Pro 或 Flash（包括仍受支持的 Flash 旧别名）
+- **THEN** 请求体包含 `thinking: {"type": "disabled"}`；显式的 `thinking` 或 `reasoning_effort` 自定义配置仍以用户设置为准
+- **AND** 不把该参数自动发送到第三方 DeepSeek 兼容端点或旧模型
 
 #### Scenario: ollama 下发顶层 think 参数
 

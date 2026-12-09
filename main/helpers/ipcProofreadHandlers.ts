@@ -7,6 +7,7 @@ import { app } from 'electron';
 import path from 'path';
 import { createProofreadDraftStore } from './proofreadDraftStore';
 import { createQualityReviewStore } from './qualityReviewStore';
+import { settleTaskDataReclaim } from './taskDataReclaim';
 import {
   detectSubtitlesForVideo,
   matchSubtitlesByRules,
@@ -35,6 +36,7 @@ import {
   detectLanguagePair,
 } from './languageDetector';
 import { logMessage, store } from './storeManager';
+import { createExtendedProvider } from './extendedProvider';
 import {
   loadProofreadWaveform,
   cancelProofreadWaveforms,
@@ -421,6 +423,7 @@ export function setupProofreadHandlers(): void {
       try {
         logMessage(`Deleting proofread task: ${taskId}`, 'info');
         const deleted = deleteProofreadTask(taskId);
+        await settleTaskDataReclaim();
         return { success: true, data: deleted };
       } catch (error) {
         logMessage(`Error deleting proofread task: ${error}`, 'error');
@@ -434,6 +437,7 @@ export function setupProofreadHandlers(): void {
     try {
       logMessage('Clearing all proofread tasks', 'info');
       clearProofreadTasks();
+      await settleTaskDataReclaim();
       return { success: true };
     } catch (error) {
       logMessage(`Error clearing proofread tasks: ${error}`, 'error');
@@ -538,6 +542,8 @@ export function setupProofreadHandlers(): void {
       try {
         logMessage(`Removing item ${itemId} from task ${taskId}`, 'info');
         const task = removeItemFromTask(taskId, itemId);
+        // Taking out the last item deletes the task; wait for its data to go as well.
+        if (!task) await settleTaskDataReclaim();
         return { success: true, data: task };
       } catch (error) {
         logMessage(`Error removing item from task: ${error}`, 'error');
@@ -792,7 +798,7 @@ Only respond with the translation, nothing else.`;
 
         // 调用翻译服务
         const optimizedProvider = {
-          ...provider,
+          ...(await createExtendedProvider(provider)),
           systemPrompt: injectGlossaryPromptBlock(
             intent === 'shorten'
               ? 'Shorten subtitle text in its original language. Preserve names, facts, meaning, and tone. Do not translate or add information. Return only shorter text, without explanations.'
@@ -960,7 +966,7 @@ Only respond with the translation, nothing else.`;
             source: sub.sourceContent,
             target: sub.targetContent,
           })),
-          provider,
+          provider: await createExtendedProvider(provider),
           translator: translator as unknown as TranslatorFunction,
           mode,
           protocol: 'legacyMap',
@@ -1132,8 +1138,11 @@ Only respond with the translation, nothing else.`;
         await runWithTaskContext(
           { signal: abortController.signal, projectId },
           async () => {
+            const extendedProviders = await Promise.all(
+              [provider, ...fallbackProviders].map(createExtendedProvider),
+            );
             await translateWithProvider(
-              provider,
+              extendedProviders[0],
               subtitles,
               from,
               to,
@@ -1151,7 +1160,7 @@ Only respond with the translation, nothing else.`;
               1,
               true,
               undefined,
-              fallbackProviders,
+              extendedProviders.slice(1),
               (fallback) => {
                 if (!event.sender.isDestroyed())
                   event.sender.send('retranslateProgress', {

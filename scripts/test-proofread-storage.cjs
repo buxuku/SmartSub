@@ -97,6 +97,11 @@ const workItems = require('../main/helpers/workItemStore.ts');
 const {
   setupWorkItemHandlers,
 } = require('../main/helpers/workItemHandlers.ts');
+const { setupTaskManager } = require('../main/helpers/taskManager.ts');
+const proofreadStore = require('../main/helpers/proofreadStore.ts');
+const {
+  setupProofreadHandlers,
+} = require('../main/helpers/ipcProofreadHandlers.ts');
 
 let passed = 0;
 let failed = 0;
@@ -860,6 +865,277 @@ async function testStuckSidecarDoesNotBlockDeletion(tmp) {
   }
 }
 
+const reclaimRegistry = require('../main/helpers/taskDataReclaim.ts');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function testDeletionWaitsForTheTaskDataReclaim(tmp) {
+  const root = path.join(tmp, 'reclaim', 'proofread-data');
+  const own = sidecarAt(root, 'own.json');
+  const requests = [];
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  reclaimRegistry.setTaskDataReclaimer(async (request) => {
+    requests.push({
+      ids: request.items.map((item) => item.id),
+      proofreadFiles: request.proofreadFiles,
+    });
+    await gate;
+  });
+  storage.setProofreadDataRoot(root);
+  try {
+    startStore([
+      workItem('t1', { pipelineFiles: [pipelineFile(own)] }),
+      workItem('t2'),
+    ]);
+    let replied = false;
+    const reply = ipcHandlers
+      .get('deleteWorkItem')(null, 't1')
+      .then((value) => {
+        replied = true;
+        return value;
+      });
+    await sleep(20);
+    same(
+      requests,
+      [{ ids: ['t1'], proofreadFiles: [own] }],
+      'the reclaimer learns which tasks went and which sidecars were removed',
+    );
+    ok(!workItems.getWorkItemById('t1'), 'the task record is already gone');
+    ok(!replied, 'the IPC call waits until the cleanup has finished');
+    release();
+    ok((await reply) === true, 'and then reports the deletion');
+    ok(replied, 'only after the cleanup finished');
+  } finally {
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+    storage.setProofreadDataRoot(undefined);
+  }
+}
+
+async function testClearingAllTasksWaitsForTheReclaim() {
+  const requests = [];
+  let finished = false;
+  reclaimRegistry.setTaskDataReclaimer(async (request) => {
+    requests.push(request.items.map((item) => item.id).sort());
+    await sleep(30);
+    finished = true;
+  });
+  try {
+    startStore([workItem('a'), workItem('b')]);
+    ok(
+      (await ipcHandlers.get('clearAllWorkItems')(null)) === true,
+      'clearing everything succeeds',
+    );
+    ok(finished, 'and only replies once the cleanup finished');
+    same(requests, [['a', 'b']], 'one cleanup covers every deleted task');
+  } finally {
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+  }
+}
+
+async function testReclaimFailureNeverFailsTheDeletion() {
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.map(String).join(' '));
+  reclaimRegistry.setTaskDataReclaimer(async () => {
+    throw new Error('EBUSY: antivirus holds a file');
+  });
+  try {
+    startStore([workItem('t')]);
+    ok(
+      (await ipcHandlers.get('deleteWorkItem')(null, 't')) === true,
+      'a cleanup failure does not fail the deletion',
+    );
+    ok(!workItems.getWorkItemById('t'), 'the task stays deleted');
+    ok(
+      warnings.some((line) => /EBUSY/.test(line)),
+      'the failure is reported in the log',
+    );
+  } finally {
+    console.warn = warn;
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+  }
+}
+
+async function testRolledBackDeletionReclaimsNothing() {
+  const requests = [];
+  reclaimRegistry.setTaskDataReclaimer(async (request) => {
+    requests.push(request);
+  });
+  try {
+    startStore([workItem('t')]);
+    memoryStore.failWrites = true;
+    const failed = await attempt(() =>
+      ipcHandlers.get('deleteWorkItem')(null, 't'),
+    );
+    ok(failed.error, 'the deletion fails when the task list cannot be saved');
+    await reclaimRegistry.settleTaskDataReclaim();
+    same(requests, [], 'nothing is reclaimed for a task that is still listed');
+    ok(workItems.getWorkItemById('t'), 'and the task is still listed');
+  } finally {
+    memoryStore.failWrites = false;
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+  }
+}
+
+async function testBackgroundDeletionStillSettles() {
+  let finished = false;
+  reclaimRegistry.setTaskDataReclaimer(async () => {
+    await sleep(30);
+    finished = true;
+  });
+  try {
+    startStore([workItem('t')]);
+    // Synchronous callers (automation, proofread store) never wait on their own.
+    ok(workItems.deleteWorkItem('t'), 'a synchronous deletion succeeds');
+    ok(!finished, 'without waiting for the cleanup');
+    await reclaimRegistry.settleTaskDataReclaim();
+    ok(finished, 'while settle still waits for the cleanup it started');
+  } finally {
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+  }
+}
+
+// A reclaimer that holds every cleanup until the test lets go of it.
+function heldReclaimer() {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const requests = [];
+  reclaimRegistry.setTaskDataReclaimer(async (request) => {
+    requests.push(request.items.map((item) => item.id));
+    await gate;
+  });
+  return { requests, release };
+}
+function startEntryPoints(items) {
+  startStore(items);
+  setupTaskManager();
+  setupProofreadHandlers();
+  // The proofread handlers point the sidecar folder at userData; these tests keep none.
+  storage.setProofreadDataRoot(undefined);
+}
+/** Resolves with the reply, or with 'waiting' when it is still pending after a moment. */
+function replyOrWaiting(call) {
+  return Promise.race([call, sleep(60).then(() => 'waiting')]);
+}
+const proofreadItem = (id) => ({
+  id,
+  sourceSubtitlePath: `/tmp/${id}.srt`,
+  detectedSubtitles: [],
+});
+
+async function testEmptyingAProjectWaitsForTheReclaim() {
+  const { requests, release } = heldReclaimer();
+  try {
+    startEntryPoints([workItem('emptied'), workItem('other')]);
+    const call = ipcHandlers.get('saveTaskProject')(null, {
+      id: 'emptied',
+      files: [],
+    });
+    ok((await replyOrWaiting(call)) === 'waiting', 'the save waits for it');
+    same(requests, [['emptied']], 'the reclaimer learns which project went');
+    ok(!workItems.getWorkItemById('emptied'), 'the project is already gone');
+    ok(workItems.getWorkItemById('other'), 'other projects stay');
+    release();
+    ok((await call) === null, 'and then reports that nothing is left');
+  } finally {
+    release();
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+  }
+}
+
+async function testSavingAProjectNeverWaitsForACleanup() {
+  const { release } = heldReclaimer();
+  try {
+    startEntryPoints([workItem('going'), workItem('kept')]);
+    // Another task's cleanup is still running.
+    workItems.deleteWorkItem('going');
+    const reply = await replyOrWaiting(
+      ipcHandlers.get('saveTaskProject')(null, {
+        id: 'kept',
+        files: [
+          {
+            uuid: 'clip',
+            fileName: 'clip.mp4',
+            filePath: '/videos/clip.mp4',
+            fileExtension: '.mp4',
+            directory: '/videos',
+          },
+        ],
+      }),
+    );
+    ok(reply !== 'waiting', 'saving files does not wait for it');
+    ok(reply && reply.id === 'kept', 'and returns the saved project');
+    ok(
+      workItems.getWorkItemById('kept').pipelineFiles.length === 1,
+      'with its files stored',
+    );
+  } finally {
+    release();
+    await reclaimRegistry.settleTaskDataReclaim();
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+  }
+}
+
+async function testRemovingTheLastItemWaitsForTheReclaim() {
+  const { requests, release } = heldReclaimer();
+  try {
+    startEntryPoints([]);
+    const task = proofreadStore.createProofreadTask(
+      [proofreadItem('only')],
+      'Batch',
+    );
+    const call = ipcHandlers.get('removeItemFromTask')(null, {
+      taskId: task.id,
+      itemId: 'only',
+    });
+    ok((await replyOrWaiting(call)) === 'waiting', 'the removal waits for it');
+    same(requests, [[task.id]], 'the reclaimer learns which task went');
+    ok(!workItems.getWorkItemById(task.id), 'the task went with its last item');
+    release();
+    same(
+      await call,
+      { success: true, data: null },
+      'and then reports the removal',
+    );
+  } finally {
+    release();
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+  }
+}
+
+async function testRemovingAnItemDoesNotWaitForAnotherTasksCleanup() {
+  const { release } = heldReclaimer();
+  try {
+    startEntryPoints([workItem('going')]);
+    const task = proofreadStore.createProofreadTask(
+      [proofreadItem('first'), proofreadItem('second')],
+      'Batch',
+    );
+    // Another task's cleanup is still running.
+    workItems.deleteWorkItem('going');
+    const reply = await replyOrWaiting(
+      ipcHandlers.get('removeItemFromTask')(null, {
+        taskId: task.id,
+        itemId: 'first',
+      }),
+    );
+    ok(reply !== 'waiting', 'taking out one item does not wait for it');
+    same(
+      reply.data && reply.data.items.map((item) => item.id),
+      ['second'],
+      'and the task keeps its other item',
+    );
+  } finally {
+    release();
+    await reclaimRegistry.settleTaskDataReclaim();
+    reclaimRegistry.setTaskDataReclaimer(undefined);
+  }
+}
+
 async function run() {
   const tmp = await fs.promises.mkdtemp(
     path.join(os.tmpdir(), 'smartsub-proofread-storage-'),
@@ -893,6 +1169,33 @@ async function run() {
     await section('clearing all', () => testClearingAllTasks(tmp));
     await section('stuck sidecar', () =>
       testStuckSidecarDoesNotBlockDeletion(tmp),
+    );
+    await section('deletion waits for task data cleanup', () =>
+      testDeletionWaitsForTheTaskDataReclaim(tmp),
+    );
+    await section('clearing all waits for cleanup', () =>
+      testClearingAllTasksWaitsForTheReclaim(),
+    );
+    await section('cleanup failure', () =>
+      testReclaimFailureNeverFailsTheDeletion(),
+    );
+    await section('rolled back deletion', () =>
+      testRolledBackDeletionReclaimsNothing(),
+    );
+    await section('background deletion', () =>
+      testBackgroundDeletionStillSettles(),
+    );
+    await section('emptying a project waits for cleanup', () =>
+      testEmptyingAProjectWaitsForTheReclaim(),
+    );
+    await section('saving a project never waits', () =>
+      testSavingAProjectNeverWaitsForACleanup(),
+    );
+    await section('removing the last proofread item waits', () =>
+      testRemovingTheLastItemWaitsForTheReclaim(),
+    );
+    await section('removing one proofread item never waits', () =>
+      testRemovingAnItemDoesNotWaitForAnotherTasksCleanup(),
     );
   } finally {
     storage.setProofreadDataRoot(undefined);

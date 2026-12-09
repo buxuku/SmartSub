@@ -26,6 +26,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
         getPath: () => path.join(repoRoot, 'node_modules', '.cache'),
       },
       BrowserWindow: { getAllWindows: () => [] },
+      ipcMain: { handle() {} },
     };
   }
   if (normalized.endsWith('/storeManager')) {

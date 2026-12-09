@@ -3,7 +3,11 @@ import { latestTaskActivity } from '../../types/taskActivity';
 import { IFiles, TaskProject, TaskProjectType } from '../../types';
 import { isPipelineWorkItem, type WorkItem } from '../../types/workItem';
 import { getTaskContext } from './taskContext';
-import { assertLegacyTaskWriteAllowed, requireTaskRunService as getRunService } from './taskRuns/access';
+import {
+  assertLegacyTaskWriteAllowed,
+  requireTaskRunService as getRunService,
+} from './taskRuns/access';
+import { settleTaskDataReclaim } from './taskDataReclaim';
 import {
   deleteWorkItem,
   getWorkItemById,
@@ -110,10 +114,18 @@ export function applyTaskEventToProjects(
 
 /** @deprecated 请使用 getWorkItems；保留兼容 shim */
 export function setupTaskManager() {
-  ipcMain.handle('taskRuns:get', (_event, { projectId, runId }) => getRunService().get(projectId, runId));
-  ipcMain.handle('taskRuns:list', (_event, projectId: string) => getRunService().list(projectId));
-  ipcMain.handle('taskRuns:getDraft', (_event, projectId: string) => getRunService().getDraft(projectId));
-  ipcMain.handle('taskRuns:saveDraft', (_event, input) => getRunService().saveDraft(input));
+  ipcMain.handle('taskRuns:get', (_event, { projectId, runId }) =>
+    getRunService().get(projectId, runId),
+  );
+  ipcMain.handle('taskRuns:list', (_event, projectId: string) =>
+    getRunService().list(projectId),
+  );
+  ipcMain.handle('taskRuns:getDraft', (_event, projectId: string) =>
+    getRunService().getDraft(projectId),
+  );
+  ipcMain.handle('taskRuns:saveDraft', (_event, input) =>
+    getRunService().saveDraft(input),
+  );
   ipcMain.handle('getTaskProjects', () => listTaskProjects());
 
   ipcMain.handle('getTaskProject', (_event, id: string) => {
@@ -146,7 +158,9 @@ export function setupTaskManager() {
         throw new Error('TASK_DRAFT_INVALID');
       if (files.length === 0 && !taskDraft) {
         deleteWorkItem(id);
-        return null;
+        // Every other save answers at once. Emptying a project deletes it, so the reply
+        // waits for its temporary data to be gone, as deleteTaskProject does.
+        return settleTaskDataReclaim().then(() => null);
       }
 
       const now = Date.now();
@@ -207,8 +221,10 @@ export function setupTaskManager() {
     },
   );
 
-  ipcMain.handle('deleteTaskProject', (_event, id: string) => {
+  ipcMain.handle('deleteTaskProject', async (_event, id: string) => {
     deleteWorkItem(id);
+    // Callers may recreate a project under the same id right away (onboarding sample).
+    await settleTaskDataReclaim();
     return true;
   });
 }

@@ -960,8 +960,8 @@ export const PROVIDER_TYPES: ProviderType[] = [
         label: 'modelName',
         type: 'text',
         required: true,
-        placeholder: 'gemini-2.0-flash',
-        defaultValue: 'gemini-2.0-flash',
+        placeholder: 'gemini-3.6-flash',
+        defaultValue: 'gemini-3.6-flash',
       },
       ...aiCommonFields({
         batchSize: 20,
