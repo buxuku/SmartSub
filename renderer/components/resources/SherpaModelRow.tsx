@@ -1,14 +1,18 @@
 import React from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Star } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from 'lib/utils';
 
 interface SherpaModelRowProps {
   icon: LucideIcon;
   name: string;
+  releasedAt?: string;
   desc?: string;
   installed?: boolean;
+  recommended?: boolean;
+  recommendedLabel?: string;
   busy?: boolean;
   progressPercent?: number;
   phaseText?: string;
@@ -23,8 +27,11 @@ interface SherpaModelRowProps {
 const SherpaModelRow: React.FC<SherpaModelRowProps> = ({
   icon: Icon,
   name,
+  releasedAt,
   desc,
   installed,
+  recommended = false,
+  recommendedLabel,
   busy,
   progressPercent = 0,
   phaseText,
@@ -32,12 +39,28 @@ const SherpaModelRow: React.FC<SherpaModelRowProps> = ({
   trailing,
 }) => {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-muted p-3">
+    <div
+      className={cn(
+        'flex items-center justify-between gap-3 rounded-lg border p-3',
+        recommended ? 'border-primary/30 bg-primary/5' : 'border-muted',
+      )}
+    >
       <div className="flex min-w-0 items-start gap-2.5">
         <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-sm font-medium">
+          <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
             {name}
+            {recommended && recommendedLabel && (
+              <Badge className="text-[10px] px-1.5 py-0 shrink-0">
+                <Star className="mr-0.5 h-3 w-3" />
+                {recommendedLabel}
+              </Badge>
+            )}
+            {releasedAt && (
+              <span className="font-mono text-[11px] font-normal text-muted-foreground shrink-0">
+                {releasedAt}
+              </span>
+            )}
             {installed && (
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" />
             )}

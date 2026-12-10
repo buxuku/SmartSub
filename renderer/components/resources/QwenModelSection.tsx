@@ -57,10 +57,12 @@ interface QwenModelStatus {
   }[];
 }
 
-const QwenModelSection: React.FC<{ onUpdate?: () => void }> = ({
-  onUpdate,
-}) => {
+const QwenModelSection: React.FC<{
+  recommendedModelId?: string | null;
+  onUpdate?: () => void;
+}> = ({ recommendedModelId, onUpdate }) => {
   const { t } = useTranslation('resources');
+  const { t: modelsT } = useTranslation('modelsControl');
   const { t: commonT } = useTranslation('common');
 
   const [status, setStatus] = useState<QwenModelStatus | null>(null);
@@ -224,8 +226,11 @@ const QwenModelSection: React.FC<{ onUpdate?: () => void }> = ({
         key={id}
         icon={Mic}
         name={t(`engines.qwen.models.${id}.name`)}
+        releasedAt="2026-01"
         desc={t(`engines.qwen.models.${id}.desc`)}
         installed={installed}
+        recommended={id === recommendedModelId}
+        recommendedLabel={modelsT('recommended')}
         busy={isBusy}
         progressPercent={Math.round((progress[key] ?? 0) * 100)}
         phaseText={

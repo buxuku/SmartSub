@@ -271,6 +271,8 @@ const InlineConfigBar: React.FC<InlineConfigBarProps> = ({
                 fasterWhisperModelsInstalled={
                   systemInfo?.fasterWhisperModelsInstalled
                 }
+                qwenGpuRuntimeStatus={systemInfo?.qwenGpuRuntimeStatus}
+                qwenGpuModelsInstalled={systemInfo?.qwenGpuModelsInstalled}
                 funasrVadInstalled={systemInfo?.funasrVadInstalled}
                 funasrAsrModelsInstalled={systemInfo?.funasrAsrModelsInstalled}
                 pythonEngineStatus={systemInfo?.pythonEngineStatus}

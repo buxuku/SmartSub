@@ -316,7 +316,10 @@
     "label": "Voice activity detection (VAD)",
     "on": "Faster and steadier: the built-in whisper engine only transcribes inside detected speech, skipping silence/background noise and greatly reducing repeated or hallucinated lines there; lines are aligned token-by-token to the speech segments, so the timeline hugs the speech and stays stable.",
     "off": "Most complete text: the built-in whisper engine segments more finely with fuller punctuation (recommended for short/medium files and Chinese); stray lines over silence are curbed by an energy fallback; other engines such as faster-whisper may still produce repeated or hallucinated lines over silence/music.",
-    "hint": "Turn off for the most complete text and finest segmentation; keep on for the steadiest timeline and fewest stray lines over silence. Applies only to this task."
+    "hint": "Turn off for the most complete text and finest segmentation; keep on for the steadiest timeline and fewest stray lines over silence. Applies only to this task.",
+    "qwenGpuOn": "Faster and steadier: Qwen3-ASR GPU uses streaming Silero VAD to transcribe only detected speech segments, skipping pure silence and background noise for faster processing and lower VRAM pressure on ultra-long videos.",
+    "qwenGpuOff": "Full-length fixed chunking: when VAD is off, audio is streamed in fixed windows up to max speech duration (25s by default), keeping all ambient segments at higher runtime cost.",
+    "qwenGpuHint": "Recommended when background noise or silence is heavy, alongside the VAD threshold and duration sliders below. Applies only to this task."
   },
   "reduceRepetition": {
     "label": "Reduce repetition / hallucinated lines",
@@ -362,6 +365,59 @@
         "label": "No-speech threshold",
         "placeholder": "Engine default: 0.6",
         "hint": "Range 0–1. Works with the log-probability threshold to skip no-speech segments; lower values skip more readily."
+      }
+    }
+  },
+  "qwenGpuAdvanced": {
+    "title": "Advanced decoding parameters",
+    "summary": "Optional; leave blank to use engine defaults",
+    "description": "Applies only to the current Qwen3-ASR GPU task. Supports hotword context biasing, ForcedAligner word-level alignment, and LLM decoding tuning; blank fields keep engine defaults.",
+    "canaryDescription": "Applies only to the current NVIDIA Canary-Qwen-2.5B task. Supports streaming Silero VAD chunking and Qwen3-1.7B LoRA decoding tuning (English PnC); blank fields keep engine defaults.",
+    "fireredAedDescription": "Applies only to the current FireRedASR2-AED task. Uses attention-based encoder-decoder with native word-level timestamps; adjust batch size to balance throughput and VRAM.",
+    "fireredLlmDescription": "Applies only to the current FireRedASR2-LLM task. Supports streaming Silero VAD chunking and Qwen2-7B decoding tuning; blank fields keep engine defaults.",
+    "omniLlmDescription": "Applies only to the current Meta Omnilingual ASR (LLM) task. Supports streaming Silero VAD chunking and autoregressive LLM decoding tuning; blank fields keep engine defaults.",
+    "omniCtcDescription": "Applies only to the current Meta Omnilingual ASR (CTC) task. CTC uses non-autoregressive greedy decoding; adjust batch size to balance throughput and VRAM.",
+    "rangeError": "Enter a number between {{min}} and {{max}}",
+    "integerRangeError": "Enter a whole number between {{min}} and {{max}}",
+    "reset": "Reset all to engine defaults",
+    "fields": {
+      "use_forced_aligner": {
+        "label": "Enable ForcedAligner word timestamps",
+        "hint": "Uses Qwen3-ForcedAligner-0.6B for precise word-level timing and better subtitle segmentation (falls back to segment timing for unsupported languages)."
+      },
+      "use_glossary": {
+        "label": "Auto-inject task glossary hotwords",
+        "hint": "Automatically reads source terms from the task's selected glossaries into Qwen3-ASR context biasing during transcription (up to 200 terms / 2000 chars)."
+      },
+      "context": {
+        "label": "Hotwords / Context bias",
+        "placeholder": "Enter proper nouns, driver/team names, acronyms, or background notes…",
+        "hint": "Passed to Qwen3-ASR context biasing to improve accuracy on domain-specific terminology and names; when task glossary auto-injection is enabled, custom text here is merged with glossary hotwords."
+      },
+      "temperature": {
+        "label": "Sampling temperature",
+        "placeholder": "Engine default: 0.0 (deterministic)",
+        "hint": "Range 0–2. 0.0 uses deterministic decoding; higher values increase randomness."
+      },
+      "top_p": {
+        "label": "Top-p sampling",
+        "placeholder": "Engine default: 1.0",
+        "hint": "Range 0.1–1.0. Applied during sampling when temperature > 0."
+      },
+      "repetition_penalty": {
+        "label": "Repetition penalty",
+        "placeholder": "Engine default: 1.0",
+        "hint": "Range 1.0–2.0. Values > 1 suppress loops (1.0–1.15 recommended)."
+      },
+      "max_new_tokens": {
+        "label": "Max new tokens per segment",
+        "placeholder": "Engine default: 512",
+        "hint": "Whole number from 64–4096 limiting generated tokens per VAD segment."
+      },
+      "batch_size": {
+        "label": "Inference batch size",
+        "placeholder": "Engine default: 4",
+        "hint": "Whole number from 1–32. Higher increases GPU throughput and VRAM usage (4–8 recommended for 16 GB VRAM)."
       }
     }
   },
@@ -789,7 +845,15 @@
   "processing": {
     "processAgain": "Process again",
     "configLocked": "Settings are locked while processing. Cancel to change settings and start again.",
-    "adjustAndRepeat": "Adjust settings and process again. Unchanged steps are reused automatically."
+    "adjustAndRepeat": "Adjust settings and process again. Unchanged steps are reused automatically.",
+    "configLockedAppendable": "Settings are locked while running, but you can still import or drop compatible files into the queue.",
+    "pendingNewFilesHint": "{{count}} new file(s) ready to run. Click Start to process only the new items without re-running completed ones.",
+    "midRunAdded": "Added {{count}} task(s) to the active queue",
+    "midRunAddedPaused": "Added {{count}} task(s); they will run when resumed",
+    "midRunMediaOnly": "Only video or audio files can be added mid-run to a media transcription task",
+    "midRunSubtitleOnly": "Only subtitle files can be added mid-run to a subtitle task",
+    "midRunImportMediaTip": "Import more video or audio files into the running queue",
+    "midRunImportSubtitleTip": "Import more subtitle files into the running queue"
   },
   "stageSettings": {
     "label": "Processing settings",

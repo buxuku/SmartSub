@@ -3,6 +3,7 @@
     "id": "tiny",
     "hfRepo": "Systran/faster-whisper-tiny",
     "size": "~75MB",
+    "releasedAt": "2022-09",
     "tier": "fast",
     "speed": 5,
     "quality": 2
@@ -11,30 +12,67 @@
     "id": "base",
     "hfRepo": "Systran/faster-whisper-base",
     "size": "~145MB",
+    "releasedAt": "2022-09",
     "tier": "fast",
     "speed": 4,
     "quality": 3
   },
   {
+    "id": "distil-small.en",
+    "hfRepo": "Systran/faster-distil-whisper-small.en",
+    "size": "~166MB",
+    "releasedAt": "2023-12",
+    "tier": "fast",
+    "speed": 5,
+    "quality": 3,
+    "englishOnly": true,
+    "distil": true
+  },
+  {
     "id": "small",
     "hfRepo": "Systran/faster-whisper-small",
     "size": "~466MB",
+    "releasedAt": "2022-09",
     "tier": "balanced",
     "speed": 3,
     "quality": 4
   },
   {
+    "id": "distil-medium.en",
+    "hfRepo": "Systran/faster-distil-whisper-medium.en",
+    "size": "~394MB",
+    "releasedAt": "2023-10",
+    "tier": "balanced",
+    "speed": 4,
+    "quality": 3,
+    "englishOnly": true,
+    "distil": true
+  },
+  {
     "id": "medium",
     "hfRepo": "Systran/faster-whisper-medium",
     "size": "~1.5GB",
+    "releasedAt": "2022-09",
     "tier": "balanced",
     "speed": 2,
     "quality": 4
   },
   {
+    "id": "distil-large-v3",
+    "hfRepo": "Systran/faster-distil-whisper-large-v3",
+    "size": "~756MB",
+    "releasedAt": "2024-03",
+    "tier": "accurate",
+    "speed": 4,
+    "quality": 4,
+    "englishOnly": true,
+    "distil": true
+  },
+  {
     "id": "large-v3-turbo",
     "hfRepo": "dropbox-dash/faster-whisper-large-v3-turbo",
     "size": "~1.6GB",
+    "releasedAt": "2024-10",
     "tier": "accurate",
     "speed": 3,
     "quality": 5
@@ -43,38 +81,9 @@
     "id": "large-v3",
     "hfRepo": "Systran/faster-whisper-large-v3",
     "size": "~3GB",
+    "releasedAt": "2023-11",
     "tier": "accurate",
     "speed": 1,
     "quality": 5
-  },
-  {
-    "id": "distil-small.en",
-    "hfRepo": "Systran/faster-distil-whisper-small.en",
-    "size": "~166MB",
-    "tier": "fast",
-    "speed": 5,
-    "quality": 3,
-    "englishOnly": true,
-    "distil": true
-  },
-  {
-    "id": "distil-medium.en",
-    "hfRepo": "Systran/faster-distil-whisper-medium.en",
-    "size": "~394MB",
-    "tier": "balanced",
-    "speed": 4,
-    "quality": 3,
-    "englishOnly": true,
-    "distil": true
-  },
-  {
-    "id": "distil-large-v3",
-    "hfRepo": "Systran/faster-distil-whisper-large-v3",
-    "size": "~756MB",
-    "tier": "accurate",
-    "speed": 4,
-    "quality": 4,
-    "englishOnly": true,
-    "distil": true
   }
 ]

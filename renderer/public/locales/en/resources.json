@@ -16,6 +16,25 @@
     "statusReadFailed": "Engine or model status could not be read. Check configuration and directory permissions, then retry.",
     "statusUnknown": "Status unverified",
     "statusAvailable": "Available",
+    "hardwareRec": {
+      "badge": "Recommended",
+      "overviewTitle": "Recommended for this PC: {{engine}} · {{model}}",
+      "goEngine": "Open",
+      "reasons": {
+        "nvidiaHighVram": "Dedicated NVIDIA GPU & ample RAM — best suited for high-accuracy PyTorch CUDA models",
+        "nvidiaMidVram": "NVIDIA CUDA detected — faster-whisper offers the best balance of speed and VRAM",
+        "appleSilicon": "Apple silicon detected — whisper.cpp uses CoreML / Metal acceleration",
+        "genericGpu": "GPU detected — built-in whisper.cpp supports Vulkan GPU acceleration",
+        "cpuOnly": "No discrete GPU detected — Local Multi-Model (CPU) gives the fastest CPU experience"
+      },
+      "qwenGpuOmniHint": "Multilingual alternative: {{omni}}",
+      "warnings": {
+        "noNvidia": "No compatible NVIDIA GPU detected. Consider using whisper.cpp or Local Multi-Model (CPU) instead.",
+        "lowVram": "Less than 6GB VRAM detected. Large GPU models may run out of memory; faster-whisper (int8 / medium) is safer."
+      },
+      "sherpaPreferGpuHint": "A capable NVIDIA GPU is detected — for higher accuracy or larger models, PyTorch CUDA or faster-whisper are recommended.",
+      "localCliTitle": "Recommended CLI flag: --model {{model}}"
+    },
     "status": {
       "ready": "Ready",
       "pending": "Needs setup",
@@ -57,7 +76,7 @@
       "deviceHint": "Hardware used for inference",
       "computeTypeHint": "Numeric precision — trades speed / VRAM / accuracy",
       "deviceTooltip": "Auto: pick the best for your hardware (recommended).\nCPU: most compatible, slower.\nCUDA: requires an NVIDIA GPU, fastest.",
-      "computeTypeTooltip": "Auto: pick the best for your device (recommended).\nint8: lowest memory, fastest, slightly less accurate.\nfloat16: needs a GPU, balanced speed/accuracy.\nint8_float16: mixed precision, saves VRAM.\nfloat32: highest accuracy, slowest.",
+      "computeTypeTooltip": "Auto: pick the best for your device (recommended).\nbfloat16: requires RTX 30+ GPU, wider dynamic range & more stable.\nfloat16: needs a GPU, balanced speed/accuracy.\nint8: lowest memory, fastest, slightly less accurate.\nint8_bfloat16: INT8 weights + BF16 compute, saves VRAM & stable (RTX 30+ GPU).\nint8_float16: INT8 weights + FP16 compute, mixed precision, saves VRAM.\nint8_float32: INT8 weights + FP32 compute, works on CPU/GPU.\nfloat32: highest accuracy, most VRAM, slowest.",
       "deviceOptions": {
         "auto": "Auto (recommended)",
         "cpu": "CPU",
@@ -92,6 +111,138 @@
       "operationInProgress": "An operation is already in progress. Please wait for it to finish.",
       "checkFailed": "Failed to check for updates. Please try again later.",
       "uninstallConfirm": "Uninstalling removes the engine runtime (~170MB); you'll need to download it again to use faster-whisper. Continue?"
+    },
+    "qwenGpu": {
+      "name": "PyTorch CUDA",
+      "tags": ["Qwen3-ASR", "Canary-Qwen", "FireRedASR2", "Omnilingual"],
+      "desc": "Runs on an isolated PyTorch CUDA runtime with streaming Silero VAD chunking, supporting Alibaba Qwen3-ASR (ForcedAligner word timing + hotwords), NVIDIA Canary-Qwen-2.5B (top English PnC), FireRedASR2 (AED/LLM), and Meta Omnilingual ASR (1,600+ languages), with download and local folder import.",
+      "notInstalled": "Not installed",
+      "needsModels": "Models needed",
+      "installing": "Installing runtime…",
+      "installRuntime": "Install GPU Runtime (PyTorch CUDA)",
+      "uninstall": "Uninstall",
+      "uninstallConfirm": "Uninstalling removes the isolated PyTorch CUDA, qwen-asr and OmniASR runtime (downloaded model weights are kept). Continue?",
+      "installedVersion": "Installed v{{version}}",
+      "serialNote": "To avoid VRAM contention, PyTorch CUDA transcription runs serially (concurrency = 1).",
+      "advanced": "Advanced settings",
+      "device": "Compute device",
+      "dtype": "Precision",
+      "deviceHint": "Hardware used for inference (CUDA recommended for NVIDIA GPUs)",
+      "dtypeHint": "bfloat16 is recommended on RTX 40/50 GPUs for best stability and speed",
+      "deviceOptions": {
+        "cuda": "CUDA (NVIDIA GPU)",
+        "auto": "Auto",
+        "cpu": "CPU"
+      },
+      "dtypeOptions": {
+        "auto": "Auto (recommended)",
+        "bfloat16": "bfloat16 (recommended)",
+        "float16": "float16",
+        "float32": "float32 (highest precision / 2x VRAM)"
+      },
+      "runtimeStages": {
+        "idle": "Idle",
+        "preparing": "Preparing isolated Python 3.12 runtime…",
+        "installing_torch": "Installing PyTorch CUDA (cu128)…",
+        "installing_qwen": "Installing inference stack & Transformers 5 overlay…",
+        "verifying": "Verifying CUDA acceleration…",
+        "completed": "Completed",
+        "error": "Installation failed"
+      },
+      "modelsTitle": "Models",
+      "modelInstall": "Download",
+      "downloadBtn": "Download",
+      "modelDelete": "Delete",
+      "downloading": "Downloading…",
+      "installingRuntimeForModel": "Preparing GPU runtime & OmniASR overlay…",
+      "downloadSource": "Download source",
+      "modelSources": {
+        "hf-mirror": "HF-Mirror (CN)",
+        "huggingface": "Hugging Face (Official)",
+        "modelscope": "ModelScope"
+      },
+      "modelSourceHint": {
+        "hf-mirror": "Fast mirror in China with resumable file download (recommended)",
+        "huggingface": "Official Hugging Face Hub",
+        "modelscope": "Alibaba ModelScope CDN"
+      },
+      "families": {
+        "qwen3": {
+          "title": "Qwen3-ASR Family",
+          "desc": "Alibaba 30+ major languages & 22 Chinese dialects with ForcedAligner word timestamps and glossary hotwords (smallest to largest)"
+        },
+        "canary": {
+          "title": "NVIDIA Canary-Qwen Family",
+          "desc": "NVIDIA NeMo FastConformer + Qwen3-1.7B SALM for SOTA English transcription with native punctuation and capitalization (pure PyTorch inference)"
+        },
+        "firered2": {
+          "title": "FireRedASR2 Family",
+          "desc": "FireRedTeam flagship Chinese/English recognizer with fast AED word timestamps and 7B LLM decoding (smallest to largest)"
+        },
+        "omniasr": {
+          "title": "Meta Omnilingual ASR Family",
+          "desc": "Meta open-weight models for 1,600+ languages in native Transformers format, with fast CTC and punctuated LLM variants (smallest to largest)"
+        }
+      },
+      "badges": {
+        "lightweight": "Fast",
+        "forcedAligner": "Word-level align",
+        "englishOnly": "English · PnC",
+        "aed": "AED · Fast",
+        "wordTimestamps": "Word timestamps",
+        "ctc": "CTC · No punct",
+        "llm": "LLM · Punctuated",
+        "multilingual1600": "1600+ langs",
+        "punctuated": "1600+ langs · Punct",
+        "vram16g": "16GB+ VRAM",
+        "vram24g": "24GB+ VRAM",
+        "vram32g": "32GB+ VRAM"
+      },
+      "catalogModels": {
+        "qwen3-asr-0.6b-aligned": {
+          "desc": "Lightweight 0.6B ASR model paired with ForcedAligner-0.6B for fast throughput and word-level timing; reuses local ForcedAligner weights automatically if present."
+        },
+        "qwen3-asr-1.7b-aligned": {
+          "desc": "Flagship 1.7B ASR model paired with ForcedAligner-0.6B supporting 30+ languages, 22 Chinese dialects, glossary hotword biasing, and word-level timestamps."
+        },
+        "canary-qwen-2.5b": {
+          "desc": "NVIDIA Canary-Qwen-2.5B (nvidia/canary-qwen-2.5b): top English 2.5B speech-LLM hybrid with built-in punctuation and casing, running smoothly in 8 GB+ VRAM."
+        },
+        "fireredasr2-aed": {
+          "desc": "FireRedASR2-AED (1.1B): high-accuracy, fast Mandarin/English encoder-decoder model with native word-level timestamps; runs comfortably in 8 GB VRAM."
+        },
+        "fireredasr2-llm": {
+          "desc": "FireRedASR2-LLM (Conformer + Qwen2-7B): flagship Chinese/English speech-LLM with full punctuation and strong error robustness; 24 GB+ VRAM recommended."
+        },
+        "omniasr-ctc-300m-v2": {
+          "desc": "Meta 300M lightweight CTC model (hf-audio/omniasr-ctc-300m-v2): fast non-autoregressive decoding across 1,600+ languages with lowercase unpunctuated output."
+        },
+        "omniasr-ctc-1b-v2": {
+          "desc": "Meta 1B balanced CTC model (hf-audio/omniasr-ctc-1b-v2): higher accuracy than 300M while staying fast across 1,600+ languages (pair with AI refine for punctuation)."
+        },
+        "omniasr-llm-300m-v2": {
+          "desc": "Meta 300M + Llama decoder model (hf-audio/omniasr-llm-300m-v2): generates natural casing and punctuation with optional language hinting across 1,600+ languages."
+        },
+        "omniasr-llm-1b-v2": {
+          "desc": "Recommended balanced 1B LLM variant (hf-audio/omniasr-llm-1b-v2): delivers punctuated output and broad 1,600+ language coverage well within 16 GB VRAM."
+        },
+        "omniasr-ctc-3b-v2": {
+          "desc": "Meta 3B high-capacity CTC model (hf-audio/omniasr-ctc-3b-v2): strong acoustic recognition for low-resource languages; 16 GB+ VRAM recommended."
+        },
+        "omniasr-llm-3b-v2": {
+          "desc": "Meta 3B LLM model (hf-audio/omniasr-llm-3b-v2): strong cross-accent generalization and full punctuation across 1,600+ languages; 16 GB+ VRAM recommended."
+        },
+        "omniasr-ctc-7b-v2": {
+          "desc": "Meta 7B flagship CTC encoder (hf-audio/omniasr-ctc-7b-v2): maximum acoustic capacity for 1,600+ languages; 24 GB+ VRAM recommended."
+        },
+        "omniasr-llm-7b-v2": {
+          "desc": "Meta 7B flagship LLM model (hf-audio/omniasr-llm-7b-v2): Meta's strongest open multilingual recognizer with full punctuation; 32 GB+ VRAM recommended."
+        }
+      },
+      "bundleModel": {
+        "name": "Qwen3-ASR-1.7B + ForcedAligner-0.6B (~5.6 GB)",
+        "desc": "Includes both Qwen3-ASR-1.7B and Qwen3-ForcedAligner-0.6B for 30+ languages and word-level timestamps."
+      }
     },
     "sherpa": {
       "name": "Local multi-model engine",

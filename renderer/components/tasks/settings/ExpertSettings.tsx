@@ -25,10 +25,12 @@ import { useTranslation } from 'next-i18next';
 import SettingsGroup from '@/components/tasks/settings/SettingsGroup';
 import SettingRow from '@/components/tasks/settings/SettingRow';
 import FasterWhisperAdvancedFields from '@/components/tasks/settings/FasterWhisperAdvancedFields';
+import QwenGpuAdvancedFields from '@/components/tasks/settings/QwenGpuAdvancedFields';
 import {
   SUBTITLE_OUTCOME_TIERS,
   inferDisplayOutcome,
   isSherpaEngine,
+  outcomeSupportsContextKnobs,
   resolveEffectiveSettings,
   supportsOutcomeStrategy,
   supportsTaskVadField,
@@ -39,7 +41,10 @@ import {
   convertToCustomOutcome,
   leaveCustomOutcome,
 } from '@/lib/scenarioPresets';
-import { supportsFasterWhisperAdvancedParams } from '../../../../types/transcriptionParams';
+import {
+  supportsFasterWhisperAdvancedParams,
+  supportsQwenGpuAdvancedParams,
+} from '../../../../types/transcriptionParams';
 
 /** 断句精调的两根滑块：范围与"没设过"时的显示值。 */
 const SEGMENT_TUNING_SLIDERS = [
@@ -69,12 +74,16 @@ export default function ExpertSettings({
 
   const engine = formData?.transcriptionEngine as string | undefined;
   const sherpa = isSherpaEngine(engine);
+  const supportsContextKnobs = outcomeSupportsContextKnobs(engine);
+  const isQwenGpu = engine === 'qwenGpu';
   const usesStrategy = supportsOutcomeStrategy(engine);
 
   // 自定义档的 VAD 开关 / 抗重复是**任务级**（写入 react-hook-form → userConfig），
   // 不回写全局，避免在某个任务里调一下就污染其它任务与两个 whisper 引擎。
   // 迁移回退：任务级缺省时，开关初始显示沿用全局旧值（默认 VAD 开、抗重复关）。
   const vadFallback = settings?.useVAD !== false;
+  const effectiveUseVAD =
+    typeof formData?.useVAD === 'boolean' ? formData.useVAD : vadFallback;
   const reduceFallback = settings?.reduceRepetition === true;
 
   // 当前档位：任务级显式值优先，否则按既有旋钮推断一个友好的显示默认（不写回）。
@@ -155,7 +164,8 @@ export default function ExpertSettings({
             >
               <p className="text-xs leading-relaxed text-foreground/90">
                 {t(
-                  currentOutcome === 'accurate' && engine === 'fasterWhisper'
+                  currentOutcome === 'accurate' &&
+                    (engine === 'fasterWhisper' || engine === 'qwenGpu')
                     ? 'outcome.accurate.fasterWhisperDesc'
                     : `outcome.${currentOutcome}.desc`,
                 )}
@@ -183,40 +193,42 @@ export default function ExpertSettings({
                   </p>
                 ) : (
                   <>
-                    <FormField
-                      control={form.control}
-                      name="maxContext"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{tHome('maxContext')}</FormLabel>
-                          <Select
-                            onValueChange={(value) =>
-                              field.onChange(Number(value))
-                            }
-                            value={String(field.value ?? -1)}
-                          >
-                            <FormControl>
-                              <SelectTrigger>
-                                <SelectValue
-                                  placeholder={tHome('pleaseSelect')}
-                                />
-                              </SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                              <SelectItem value="-1">
-                                {tHome('noLimit')}
-                              </SelectItem>
-                              <SelectItem value="0">
-                                {tHome('noContext')}
-                              </SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <FormDescription className="text-xs">
-                            {tHome('maxContextTip')}
-                          </FormDescription>
-                        </FormItem>
-                      )}
-                    />
+                    {supportsContextKnobs && (
+                      <FormField
+                        control={form.control}
+                        name="maxContext"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{tHome('maxContext')}</FormLabel>
+                            <Select
+                              onValueChange={(value) =>
+                                field.onChange(Number(value))
+                              }
+                              value={String(field.value ?? -1)}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue
+                                    placeholder={tHome('pleaseSelect')}
+                                  />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="-1">
+                                  {tHome('noLimit')}
+                                </SelectItem>
+                                <SelectItem value="0">
+                                  {tHome('noContext')}
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <FormDescription className="text-xs">
+                              {tHome('maxContextTip')}
+                            </FormDescription>
+                          </FormItem>
+                        )}
+                      />
+                    )}
                     <FormField
                       control={form.control}
                       name="useVAD"
@@ -233,7 +245,13 @@ export default function ExpertSettings({
                                   {t('vad.label')}
                                 </FormLabel>
                                 <p className="text-xs text-muted-foreground">
-                                  {checked ? t('vad.on') : t('vad.off')}
+                                  {isQwenGpu
+                                    ? checked
+                                      ? t('vad.qwenGpuOn')
+                                      : t('vad.qwenGpuOff')
+                                    : checked
+                                      ? t('vad.on')
+                                      : t('vad.off')}
                                 </p>
                               </div>
                               <FormControl>
@@ -244,50 +262,52 @@ export default function ExpertSettings({
                               </FormControl>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              {t('vad.hint')}
+                              {t(isQwenGpu ? 'vad.qwenGpuHint' : 'vad.hint')}
                             </p>
                           </FormItem>
                         );
                       }}
                     />
-                    <FormField
-                      control={form.control}
-                      name="reduceRepetition"
-                      render={({ field }) => {
-                        const checked =
-                          typeof field.value === 'boolean'
-                            ? field.value
-                            : reduceFallback;
-                        return (
-                          <FormItem className="space-y-2 rounded-lg border p-2">
-                            <div className="flex flex-row items-center justify-between gap-2">
-                              <div className="space-y-0.5">
-                                <FormLabel className="text-sm font-medium">
-                                  {t('reduceRepetition.label')}
-                                </FormLabel>
-                                <p className="text-xs text-muted-foreground">
-                                  {checked
-                                    ? t('reduceRepetition.on')
-                                    : t('reduceRepetition.off')}
-                                </p>
+                    {supportsContextKnobs && (
+                      <FormField
+                        control={form.control}
+                        name="reduceRepetition"
+                        render={({ field }) => {
+                          const checked =
+                            typeof field.value === 'boolean'
+                              ? field.value
+                              : reduceFallback;
+                          return (
+                            <FormItem className="space-y-2 rounded-lg border p-2">
+                              <div className="flex flex-row items-center justify-between gap-2">
+                                <div className="space-y-0.5">
+                                  <FormLabel className="text-sm font-medium">
+                                    {t('reduceRepetition.label')}
+                                  </FormLabel>
+                                  <p className="text-xs text-muted-foreground">
+                                    {checked
+                                      ? t('reduceRepetition.on')
+                                      : t('reduceRepetition.off')}
+                                  </p>
+                                </div>
+                                <FormControl>
+                                  <Switch
+                                    checked={checked}
+                                    onCheckedChange={field.onChange}
+                                  />
+                                </FormControl>
                               </div>
-                              <FormControl>
-                                <Switch
-                                  checked={checked}
-                                  onCheckedChange={field.onChange}
-                                />
-                              </FormControl>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              {t('reduceRepetition.hint')}
-                            </p>
-                          </FormItem>
-                        );
-                      }}
-                    />
+                              <p className="text-xs text-muted-foreground">
+                                {t('reduceRepetition.hint')}
+                              </p>
+                            </FormItem>
+                          );
+                        }}
+                      />
+                    )}
                   </>
                 )}
-                {(sherpa || formData?.useVAD !== false) &&
+                {(sherpa || effectiveUseVAD) &&
                   TASK_VAD_SPECS.filter((spec) =>
                     supportsTaskVadField(engine, spec.key),
                   ).map((spec) => (
@@ -418,12 +438,18 @@ export default function ExpertSettings({
         />
       </SettingsGroup>
 
-      {supportsFasterWhisperAdvancedParams(engine) && (
+      {(supportsFasterWhisperAdvancedParams(engine) ||
+        supportsQwenGpuAdvancedParams(engine)) && (
         <SettingsGroup
           title={t('settings.groups.decoding')}
           testId="settings-group-decoding"
         >
-          <FasterWhisperAdvancedFields form={form} />
+          {supportsFasterWhisperAdvancedParams(engine) && (
+            <FasterWhisperAdvancedFields form={form} />
+          )}
+          {supportsQwenGpuAdvancedParams(engine) && (
+            <QwenGpuAdvancedFields form={form} model={formData?.model} />
+          )}
         </SettingsGroup>
       )}
     </div>

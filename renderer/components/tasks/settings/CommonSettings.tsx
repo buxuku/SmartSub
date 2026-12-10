@@ -54,7 +54,10 @@ export default function CommonSettings({
 
   const isMediaTask = typeDef.accepts === 'media';
   const engine = formData?.transcriptionEngine as string | undefined;
-  const serialTranscribe = engine === 'fasterWhisper' || isSherpaEngine(engine);
+  const serialTranscribe =
+    engine === 'fasterWhisper' ||
+    engine === 'qwenGpu' ||
+    isSherpaEngine(engine);
 
   const showSource = typeDef.needsModel && hasMediaInput;
   const showAssist = isMediaTask || hasMediaInput;

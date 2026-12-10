@@ -2,6 +2,10 @@ import fs from 'fs';
 import { store } from '../storeManager';
 import { getModelsInstalled } from '../whisper';
 import { getFasterWhisperModelsInstalled } from '../modelCatalog';
+import {
+  getInstalledQwenGpuModels,
+  isQwenGpuRuntimeInstalled,
+} from '../qwenGpu/paths';
 import { isRuntimeInstalled } from '../pythonRuntime/paths';
 import { isSherpaLibInstalled } from '../sherpaOnnx/sherpaLibPaths';
 import {
@@ -63,6 +67,11 @@ function assertAsrReady(form: TaskSubmission['formData']): void {
         getFasterWhisperModelsInstalled().some(
           (id) => id.toLowerCase() === model,
         );
+      break;
+    case 'qwenGpu':
+      ready =
+        isQwenGpuRuntimeInstalled() &&
+        getInstalledQwenGpuModels().some((id) => id.toLowerCase() === model);
       break;
     case 'funasr':
       ready =

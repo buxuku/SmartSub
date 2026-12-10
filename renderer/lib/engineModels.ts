@@ -21,6 +21,9 @@ export interface EngineModelInfo {
   transcriptionEngine?: TranscriptionEngine;
   modelsInstalled?: string[];
   fasterWhisperModelsInstalled?: string[];
+  /** Qwen3-ASR GPU 运行时状态与已安装模型 */
+  qwenGpuRuntimeStatus?: EngineStatus;
+  qwenGpuModelsInstalled?: string[];
   funasrVadInstalled?: boolean;
   funasrAsrModelsInstalled?: string[];
   /** faster-whisper 运行时状态（state==='ready' 即引擎包已安装可运行） */
@@ -71,6 +74,9 @@ export function getInstalledModelsForEngine(
   if (engine === 'fasterWhisper') {
     return info?.fasterWhisperModelsInstalled ?? [];
   }
+  if (engine === 'qwenGpu') {
+    return info?.qwenGpuModelsInstalled ?? [];
+  }
   if (engine === 'localCli') {
     return [];
   }
@@ -102,6 +108,9 @@ export function getSelectableModelsForEngine(
   const engine = resolveEngine(info, useLocalWhisper);
   if (engine === 'fasterWhisper') {
     return info?.fasterWhisperModelsInstalled ?? [];
+  }
+  if (engine === 'qwenGpu') {
+    return info?.qwenGpuModelsInstalled ?? [];
   }
   if (engine === 'localCli') {
     return models.map((m) => m.name);
@@ -257,6 +266,10 @@ function isFasterWhisperRunnable(info: EngineModelInfo | undefined): boolean {
   return info?.pythonEngineStatus?.state === 'ready';
 }
 
+function isQwenGpuRunnable(info: EngineModelInfo | undefined): boolean {
+  return info?.qwenGpuRuntimeStatus?.state === 'ready';
+}
+
 /**
  * 聚合各引擎"可运行的可选模型"为分组结构（任务页「引擎 ▸ 模型」分组下拉数据源）。
  * 仅纳入「引擎运行时已安装」的引擎——只下了模型但没装对应引擎不可转写，故从任务选择中过滤掉。
@@ -282,6 +295,11 @@ export function getEngineModelGroups(
   const ct2 = info?.fasterWhisperModelsInstalled ?? [];
   if (ct2.length && isFasterWhisperRunnable(info)) {
     groups.push({ engine: 'fasterWhisper', models: ct2 });
+  }
+
+  const qwenGpuModels = info?.qwenGpuModelsInstalled ?? [];
+  if (qwenGpuModels.length && isQwenGpuRunnable(info)) {
+    groups.push({ engine: 'qwenGpu', models: qwenGpuModels });
   }
 
   const funasrAsr = info?.funasrAsrModelsInstalled ?? [];
@@ -344,6 +362,12 @@ export function hasAnyModelAnyEngine(
   if (
     (info?.fasterWhisperModelsInstalled?.length ?? 0) > 0 &&
     isFasterWhisperRunnable(info)
+  ) {
+    return true;
+  }
+  if (
+    (info?.qwenGpuModelsInstalled?.length ?? 0) > 0 &&
+    isQwenGpuRunnable(info)
   ) {
     return true;
   }

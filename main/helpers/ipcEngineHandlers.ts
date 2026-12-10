@@ -19,18 +19,42 @@ import type {
   PyEngineVariant,
 } from '../../types/engine';
 import { normalizePyEngineVariant } from './pythonRuntime/paths';
+import {
+  DEFAULT_QWEN_GPU_MODEL_ID,
+  QWEN_GPU_MODEL_CATALOG,
+} from '../../types/qwenGpuModels';
+import {
+  QWEN_GPU_ENGINE_ID,
+  getQwenGpuModelsPath,
+  getQwenGpuRuntimeDir,
+  isQwenGpuAlignerModelInstalled,
+  isQwenGpuAsrModelInstalled,
+  isQwenGpuHf5Installed,
+  isQwenGpuModelInstalled,
+  isQwenGpuRuntimeInstalled,
+  readQwenGpuRuntimeManifest,
+} from './qwenGpu/paths';
+import { getQwenGpuRuntimeInstaller } from './qwenGpu/runtimeInstaller';
+import { getQwenGpuModelDownloader } from './qwenGpu/modelDownloader';
+import type {
+  QwenGpuDevice,
+  QwenGpuDtype,
+  QwenGpuModelSource,
+} from '../../types/engine';
 
 let mainWindow: BrowserWindow | null = null;
 
-/** 仅 faster-whisper 走 Python 运行时下载（其它本地 ASR 使用内置 sherpa 原生库）。 */
-function coerceEngineId(_value: unknown): PyEngineId {
-  return 'faster-whisper';
+/** 识别 Python 运行时引擎 id（faster-whisper 或 qwen3-asr-gpu）。 */
+function coerceEngineId(value: unknown): PyEngineId {
+  return value === QWEN_GPU_ENGINE_ID ? QWEN_GPU_ENGINE_ID : 'faster-whisper';
 }
 
 export function setMainWindowForEngine(window: BrowserWindow): void {
   mainWindow = window;
   // 预绑定运行时下载器的 mainWindow，保证后台（自动更新）触发的下载进度也能上报。
   getPyEngineDownloader('faster-whisper', window);
+  getQwenGpuRuntimeInstaller(window);
+  getQwenGpuModelDownloader(window);
 }
 
 export function registerEngineIpcHandlers(): void {
@@ -418,12 +442,183 @@ export function registerEngineIpcHandlers(): void {
     async (_event, payload?: { engineId?: PyEngineId }) => {
       try {
         const manager = getPythonRuntimeManager();
-        // 唯一的 Python 引擎是 faster-whisper（coerceEngineId 恒返回它），按显式 engineId 预热。
         const engineId = coerceEngineId(payload?.engineId);
         await manager.ensureStarted(engineId);
         return { success: true };
       } catch (error) {
         logMessage(`Python engine ping failed: ${error}`, 'error');
+        return { success: false, error: String(error) };
+      }
+    },
+  );
+
+  // --- Qwen3-ASR-1.7B + ForcedAligner (GPU) 运行环境与模型管理 ---
+  ipcMain.handle('qwen-gpu:get-status', async () => {
+    try {
+      const runtimeInstalled = isQwenGpuRuntimeInstalled();
+      const hf5Ready = isQwenGpuHf5Installed();
+      const manifest = readQwenGpuRuntimeManifest() as
+        | (ReturnType<typeof readQwenGpuRuntimeManifest> & { gpuName?: string })
+        | null;
+      return {
+        success: true,
+        runtimeInstalled,
+        hf5Ready,
+        runtimeStatus: runtimeInstalled
+          ? {
+              state: 'ready' as const,
+              version: manifest?.engineVersion || manifest?.version || '1.0.0',
+              variant: manifest?.variant,
+            }
+          : { state: 'not_installed' as const },
+        runtimeDir: getQwenGpuRuntimeDir(),
+        modelsPath: getQwenGpuModelsPath(),
+        cudaAvailable: manifest?.variant === 'cuda',
+        gpuName: manifest?.gpuName,
+        models: QWEN_GPU_MODEL_CATALOG.map((spec) => ({
+          id: spec.id,
+          installed: isQwenGpuModelInstalled(spec.id),
+          asrInstalled: isQwenGpuAsrModelInstalled(spec.id),
+          alignerInstalled: spec.supportsForcedAligner
+            ? isQwenGpuAlignerModelInstalled(spec.id)
+            : false,
+        })),
+        runtimeProgress: getQwenGpuRuntimeInstaller(
+          mainWindow || undefined,
+        ).getProgress(),
+        modelProgress: getQwenGpuModelDownloader(
+          mainWindow || undefined,
+        ).getProgress(),
+      };
+    } catch (error) {
+      logMessage(`Error getting qwen-gpu status: ${error}`, 'error');
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('qwen-gpu:install-runtime', async () => {
+    try {
+      if (isTranscriptionBusy()) {
+        return { success: false, error: 'engine_busy' };
+      }
+      const installer = getQwenGpuRuntimeInstaller(mainWindow || undefined);
+      if (installer.isBusy()) {
+        return { success: false, error: 'operation_in_progress' };
+      }
+      installer.install().catch((error) => {
+        logMessage(`qwen-gpu runtime install failed: ${error}`, 'error');
+      });
+      return { success: true, started: true };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('qwen-gpu:cancel-runtime-install', async () => {
+    getQwenGpuRuntimeInstaller(mainWindow || undefined).cancel();
+    return { success: true };
+  });
+
+  ipcMain.handle('qwen-gpu:uninstall-runtime', async () => {
+    try {
+      if (isTranscriptionBusy()) {
+        return { success: false, error: 'engine_busy' };
+      }
+      return await getQwenGpuRuntimeInstaller(
+        mainWindow || undefined,
+      ).uninstall();
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle(
+    'qwen-gpu:download-model',
+    async (
+      _event,
+      payload?: {
+        modelId?: string;
+        source?: QwenGpuModelSource;
+        autoInstallRuntime?: boolean;
+      },
+    ) => {
+      try {
+        if (isTranscriptionBusy()) {
+          return { success: false, error: 'engine_busy' };
+        }
+        const downloader = getQwenGpuModelDownloader(mainWindow || undefined);
+        if (downloader.isBusy()) {
+          return { success: false, error: 'operation_in_progress' };
+        }
+        downloader
+          .download({
+            modelId: payload?.modelId || DEFAULT_QWEN_GPU_MODEL_ID,
+            source: payload?.source || 'hf-mirror',
+            autoInstallRuntime: payload?.autoInstallRuntime !== false,
+          })
+          .catch((error) => {
+            logMessage(`qwen-gpu model download failed: ${error}`, 'error');
+          });
+        return { success: true, started: true };
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+  );
+
+  ipcMain.handle('qwen-gpu:cancel-model-download', async () => {
+    getQwenGpuModelDownloader(mainWindow || undefined).cancel();
+    return { success: true };
+  });
+
+  ipcMain.handle(
+    'qwen-gpu:delete-model',
+    async (_event, payload?: { modelId?: string } | string) => {
+      try {
+        if (isTranscriptionBusy()) {
+          return { success: false, error: 'engine_busy' };
+        }
+        const modelId =
+          typeof payload === 'string'
+            ? payload
+            : payload?.modelId || DEFAULT_QWEN_GPU_MODEL_ID;
+        return await getQwenGpuModelDownloader(
+          mainWindow || undefined,
+        ).deleteModel(modelId);
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    },
+  );
+
+  ipcMain.handle(
+    'set-qwen-gpu-settings',
+    async (
+      _event,
+      {
+        device,
+        dtype,
+      }: {
+        device?: QwenGpuDevice;
+        dtype?: QwenGpuDtype;
+      },
+    ) => {
+      try {
+        const patch = {
+          ...(device !== undefined ? { qwenGpuDevice: device } : {}),
+          ...(dtype !== undefined ? { qwenGpuDtype: dtype } : {}),
+        };
+        if (invalidEngineSettings(patch).length) {
+          return { success: false, error: 'INVALID_ENGINE_SETTINGS' };
+        }
+        const settings = store.get('settings');
+        store.set('settings', {
+          ...settings,
+          ...patch,
+        });
+        return { success: true };
+      } catch (error) {
+        logMessage(`Error setting qwen-gpu settings: ${error}`, 'error');
         return { success: false, error: String(error) };
       }
     },

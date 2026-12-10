@@ -16,6 +16,7 @@ export async function importModelFromFolder(
     | 'fireRedAsr'
     | 'parakeet'
     | 'fasterWhisper'
+    | 'qwenGpu'
     | 'speakerDiarization',
   modelId: string,
 ): Promise<ImportOutcome> {

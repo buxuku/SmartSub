@@ -435,6 +435,44 @@ const NVIDIA_GPU_QUERY_ARGS = [
   '--format=csv,noheader,nounits',
 ];
 
+function parseNvidiaSmiVram(output: string): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const cut = line.indexOf(',');
+    if (cut < 0) continue;
+    const uuid = line.slice(0, cut).trim().toLowerCase();
+    const mb = Number(line.slice(cut + 1).trim());
+    if (uuid && Number.isFinite(mb) && mb > 0) {
+      result.set(uuid, Math.round(mb));
+    }
+  }
+  return result;
+}
+
+function attachVram(gpus: GpuInfo[], vramMap: Map<string, number>): GpuInfo[] {
+  if (vramMap.size === 0) return gpus;
+  return gpus.map((gpu) => {
+    const mb = gpu.uuid ? vramMap.get(gpu.uuid.toLowerCase()) : undefined;
+    return mb && mb > 0 ? { ...gpu, vramMB: mb } : gpu;
+  });
+}
+
+async function queryNvidiaVramMB(timeoutMs = 5000): Promise<Map<string, number>> {
+  if (!isPlatformCudaCapable()) return new Map();
+  try {
+    const { stdout } = await execFileAsync(
+      'nvidia-smi',
+      ['--query-gpu=uuid,memory.total', '--format=csv,noheader,nounits'],
+      { encoding: 'utf8', timeout: timeoutMs },
+    );
+    return parseNvidiaSmiVram(String(stdout));
+  } catch {
+    return new Map();
+  }
+}
+
 /**
  * 单独查询各显卡的算力（compute capability）。故意不并入上面 index,uuid,name 那条查询：
  * 较老的驱动不认识 compute_cap 字段，会让整条查询失败，连累显卡枚举与设备选择。
@@ -528,12 +566,22 @@ async function detectGpus(): Promise<GpuInfo[]> {
 
   const nvidiaGpusPromise = enumerateNvidiaGpus(10000).then(async (result) => {
     if (result.gpus.length === 0) return result.gpus;
-    const caps = await queryNvidiaComputeCaps();
-    const gpus = attachComputeCapabilities(result.gpus, caps);
+    const [caps, vrams] = await Promise.all([
+      queryNvidiaComputeCaps(),
+      queryNvidiaVramMB(),
+    ]);
+    const gpus = attachVram(
+      attachComputeCapabilities(result.gpus, caps),
+      vrams,
+    );
     logMessage(
       caps.size > 0
         ? `NVIDIA compute capability: ${gpus
-            .map((gpu) => `${gpu.name}=${gpu.computeCapability ?? 'unknown'}`)
+            .map(
+              (gpu) =>
+                `${gpu.name}=${gpu.computeCapability ?? 'unknown'}` +
+                (gpu.vramMB ? ` (${gpu.vramMB} MiB)` : ''),
+            )
             .join(', ')}`
         : 'NVIDIA compute capability unavailable (driver does not report compute_cap)',
       'info',
@@ -548,15 +596,26 @@ async function detectGpus(): Promise<GpuInfo[]> {
       run: runCommandOrThrow,
       systemRoot: process.env.SystemRoot || process.env.windir,
     });
-    const genericGpus = rawGpus.map((gpu) => ({
+    const genericGpus: GpuInfo[] = rawGpus.map((gpu) => ({
       name: gpu.model || gpu.vendor || 'Unknown GPU',
       vendor: normalizeGpuVendor(gpu.vendor, gpu.model),
       ...(gpu.driverVersion ? { driverVersion: gpu.driverVersion } : {}),
+      ...(gpu.vramMB && gpu.vramMB > 0 ? { vramMB: gpu.vramMB } : {}),
     }));
     const nvidiaGpus = await nvidiaGpusPromise;
     if (nvidiaGpus.length === 0) return genericGpus;
+    const mergedNvidia = nvidiaGpus.map((nv) => {
+      if (nv.vramMB) return nv;
+      const fallback = genericGpus.find(
+        (g) =>
+          g.vendor === 'nvidia' &&
+          g.vramMB &&
+          g.name.toLowerCase() === nv.name.toLowerCase(),
+      );
+      return fallback?.vramMB ? { ...nv, vramMB: fallback.vramMB } : nv;
+    });
     return [
-      ...nvidiaGpus,
+      ...mergedNvidia,
       ...genericGpus.filter((gpu) => gpu.vendor !== 'nvidia'),
     ];
   } catch (error) {

@@ -67,6 +67,7 @@ const requestId = str
 const engine = z.enum([
   'builtin',
   'fasterWhisper',
+  'qwenGpu',
   'funasr',
   'qwen',
   'fireRedAsr',

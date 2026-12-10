@@ -16,6 +16,25 @@
     "statusReadFailed": "引擎或模型状态读取失败，请检查配置和目录权限后重试。",
     "statusUnknown": "状态未确认",
     "statusAvailable": "可用",
+    "hardwareRec": {
+      "badge": "推荐",
+      "overviewTitle": "为这台电脑推荐：{{engine}} · {{model}}",
+      "goEngine": "前往配置",
+      "reasons": {
+        "nvidiaHighVram": "独立 NVIDIA 显卡显存与内存充足，优先推荐高准确率 PyTorch CUDA 引擎",
+        "nvidiaMidVram": "检测到 NVIDIA CUDA 加速，推荐使用 faster-whisper 兼顾速度与显存",
+        "appleSilicon": "检测到 Apple 芯片，whisper.cpp 支持 CoreML / Metal 专属加速",
+        "genericGpu": "检测到可用 GPU 加速，推荐使用内置 whisper.cpp（支持 Vulkan GPU）",
+        "cpuOnly": "未检测到独立 GPU 加速，优先推荐轻量化本地多模型（CPU）引擎"
+      },
+      "qwenGpuOmniHint": "全语种备选推荐：{{omni}}",
+      "warnings": {
+        "noNvidia": "当前未检测到可用 NVIDIA 显卡，无法启用 GPU 大模型加速，建议改用 whisper.cpp 或本地多模型引擎（CPU）。",
+        "lowVram": "当前显卡显存不足 6GB，运行 GPU 大模型容易显存不足（OOM），建议改用 faster-whisper（选 int8 / medium）。"
+      },
+      "sherpaPreferGpuHint": "检测到高性能 NVIDIA 显卡，若追求更高精度或更大模型，推荐优先使用「PyTorch CUDA」或「faster-whisper」。",
+      "localCliTitle": "自定义命令行推荐参数：--model {{model}}"
+    },
     "status": {
       "ready": "已就绪",
       "pending": "待配置",
@@ -57,7 +76,7 @@
       "deviceHint": "选择推理使用的硬件",
       "computeTypeHint": "数值精度，权衡速度 / 显存 / 准确度",
       "deviceTooltip": "自动：按硬件自动选择（推荐）。\nCPU：兼容性最好，速度较慢。\nCUDA：需 NVIDIA 显卡，速度最快。",
-      "computeTypeTooltip": "自动：按设备自动选择（推荐）。\nint8：最省内存、最快，精度略降。\nfloat16：需 GPU，速度与精度均衡。\nint8_float16：混合精度，省显存。\nfloat32：精度最高，速度最慢。",
+      "computeTypeTooltip": "自动：按设备自动选择（推荐）。\nbfloat16：需 RTX 30+ 显卡，动态范围更大、更稳定。\nfloat16：需 GPU，速度与精度均衡。\nint8：最省显存、最快，精度略降。\nint8_bfloat16：INT8 权重 + BF16 计算，省显存且较稳（需 RTX 30+）。\nint8_float16：INT8 权重 + FP16 计算，混合精度省显存（需 GPU）。\nint8_float32：INT8 权重 + FP32 计算，CPU/GPU 通用。\nfloat32：精度最高、显存占用最大、速度较慢。",
       "deviceOptions": {
         "auto": "自动（推荐）",
         "cpu": "CPU",
@@ -92,6 +111,138 @@
       "operationInProgress": "已有下载或安装任务正在进行中，请等待其完成。",
       "checkFailed": "检查更新失败，请稍后重试。",
       "uninstallConfirm": "卸载后需重新下载约 170MB 引擎运行时才能再次使用 faster-whisper，确定卸载？"
+    },
+    "qwenGpu": {
+      "name": "PyTorch CUDA",
+      "tags": ["Qwen3-ASR", "Canary-Qwen", "FireRedASR2", "Omnilingual"],
+      "desc": "基于独立 PyTorch CUDA 运行环境 + 流式 Silero VAD 分片推理，同时支持阿里 Qwen3-ASR 系列（词级对齐 + 词库热词）、NVIDIA Canary-Qwen-2.5B（顶级英文长音频 PnC）、FireRedASR2 系列（中英旗舰 AED/LLM）与 Meta Omnilingual ASR 系列（1,600+ 全语种覆盖），支持下载与本地导入。",
+      "notInstalled": "未安装",
+      "needsModels": "需下载模型",
+      "installing": "正在安装运行环境…",
+      "installRuntime": "一键安装 GPU 运行环境（PyTorch CUDA）",
+      "uninstall": "卸载",
+      "uninstallConfirm": "卸载将删除独立的 PyTorch CUDA、qwen-asr 与 OmniASR 运行环境（不影响已下载的模型文件），确定卸载？",
+      "installedVersion": "已安装 v{{version}}",
+      "serialNote": "为避免显存争用，PyTorch CUDA 转写任务串行执行（并发为 1）。",
+      "advanced": "高级设置",
+      "device": "计算设备",
+      "dtype": "推理精度",
+      "deviceHint": "选择推理使用的硬件（NVIDIA 显卡推荐 CUDA）",
+      "dtypeHint": "RTX 40/50 系显卡推荐 bfloat16，兼顾速度与精度",
+      "deviceOptions": {
+        "cuda": "CUDA（NVIDIA 显卡）",
+        "auto": "自动选择",
+        "cpu": "CPU"
+      },
+      "dtypeOptions": {
+        "auto": "自动（推荐）",
+        "bfloat16": "bfloat16（推荐）",
+        "float16": "float16",
+        "float32": "float32（最高精度 / 显存翻倍）"
+      },
+      "runtimeStages": {
+        "idle": "空闲",
+        "preparing": "准备 Python 3.12 独立环境…",
+        "installing_torch": "正在安装 PyTorch CUDA（cu128）…",
+        "installing_qwen": "正在安装推理框架及 Transformers 5 覆盖层…",
+        "verifying": "正在验证 CUDA 显卡加速…",
+        "completed": "安装完成",
+        "error": "安装失败"
+      },
+      "modelsTitle": "模型",
+      "modelInstall": "下载模型",
+      "downloadBtn": "下载",
+      "modelDelete": "删除",
+      "downloading": "正在下载…",
+      "installingRuntimeForModel": "正在自动安装 / 补齐 GPU 运行环境…",
+      "downloadSource": "下载源",
+      "modelSources": {
+        "hf-mirror": "HF-Mirror（国内镜像）",
+        "huggingface": "Hugging Face（官方）",
+        "modelscope": "ModelScope（魔搭）"
+      },
+      "modelSourceHint": {
+        "hf-mirror": "国内镜像直连，速度较快，支持断点续下（推荐）",
+        "huggingface": "Hugging Face 官方源，适合配合代理或海外网络",
+        "modelscope": "阿里魔搭社区源，国内 CDN 加速"
+      },
+      "families": {
+        "qwen3": {
+          "title": "Qwen3-ASR 系列",
+          "desc": "阿里开源 30+ 主流语种 + 22 中文方言模型，配 ForcedAligner 词级精准对齐与词库热词注入（按体积从小到大）"
+        },
+        "canary": {
+          "title": "NVIDIA Canary-Qwen 系列",
+          "desc": "NVIDIA NeMo FastConformer + Qwen3-1.7B 融合架构，英文长音频 SOTA 准确率与标点大小写输出（原生 PyTorch 推理，无需额外安装 NeMo）"
+        },
+        "firered2": {
+          "title": "FireRedASR2 系列",
+          "desc": "小红书开源中英文旗舰识别模型，支持 AED 词级时间戳与 7B LLM 极高精度解码（按体积从小到大）"
+        },
+        "omniasr": {
+          "title": "Meta Omnilingual ASR 系列",
+          "desc": "Meta 开源支持 1,600+ 语种的原生 Transformers GPU 模型，涵盖极速 CTC 与带标点 LLM 架构（按体积从小到大）"
+        }
+      },
+      "badges": {
+        "lightweight": "轻量高速",
+        "forcedAligner": "词级对齐",
+        "englishOnly": "仅英文 · PnC",
+        "aed": "AED · 极速",
+        "wordTimestamps": "词级时间戳",
+        "ctc": "CTC · 极速无标点",
+        "llm": "LLM · 带标点",
+        "multilingual1600": "1600+ 语种",
+        "punctuated": "1600+ 语种 · 标点",
+        "vram16g": "建议 16GB+ 显存",
+        "vram24g": "建议 24GB+ 显存",
+        "vram32g": "建议 32GB+ 显存"
+      },
+      "catalogModels": {
+        "qwen3-asr-0.6b-aligned": {
+          "desc": "轻量高速版识别模型（0.6B）+ ForcedAligner-0.6B，兼顾流畅速度与词级精准时间轴，适合中低显存或高吞吐批量转写；下载时若本地已有对齐模型可自动复用。"
+        },
+        "qwen3-asr-1.7b-aligned": {
+          "desc": "旗舰高精度识别模型（1.7B）+ ForcedAligner-0.6B，支持 30+ 主流语种、22 种中文方言、词库热词偏置与词级时间戳；16GB 显存显卡主力首选。"
+        },
+        "canary-qwen-2.5b": {
+          "desc": "NVIDIA Canary-Qwen-2.5B（nvidia/canary-qwen-2.5b）：专为英文优化的 2.5B 多模态语音大模型，自带完整标点与大小写，极强嘈杂/专业术语泛化能力，8GB+ 显存可流畅运行。"
+        },
+        "fireredasr2-aed": {
+          "desc": "小红书 FireRedASR2-AED（1.1B）：中英文与方言表现卓越的端到端注意力解码架构，速度极快并原生输出字/词级时间戳，8GB 显存即可轻松运行。"
+        },
+        "fireredasr2-llm": {
+          "desc": "小红书 FireRedASR2-LLM（Conformer + Qwen2-7B）：开源中文/中英混合精度顶尖型号，带完整标点与自回归纠错，建议 24GB+ 显存使用 bfloat16 推理。"
+        },
+        "omniasr-ctc-300m-v2": {
+          "desc": "Meta 300M 轻量 CTC 模型（hf-audio/omniasr-ctc-300m-v2）：非自回归极速解码、无需指定语言即可覆盖 1,600+ 语种，输出小写无标点文本。"
+        },
+        "omniasr-ctc-1b-v2": {
+          "desc": "Meta 1B 均衡 CTC 模型（hf-audio/omniasr-ctc-1b-v2）：比 300M 识别更稳，保留极低显存与高速优势，支持 1,600+ 语种（无标点，后续可开 AI 精修补全）。"
+        },
+        "omniasr-llm-300m-v2": {
+          "desc": "Meta 300M + Llama 解码器模型（hf-audio/omniasr-llm-300m-v2）：支持自动生成大小写与自然标点，可指定语种提示或全自动识别 1,600+ 语种。"
+        },
+        "omniasr-llm-1b-v2": {
+          "desc": "Meta 1B LLM 推荐平衡版（hf-audio/omniasr-llm-1b-v2）：带自然标点、1,600+ 语种准确率与 16GB 显卡吞吐表现最均衡的小语种主力型号。"
+        },
+        "omniasr-ctc-3b-v2": {
+          "desc": "Meta 3B 大参数 CTC 模型（hf-audio/omniasr-ctc-3b-v2）：面向冷门与低资源语种的高精度非自回归识别模型，建议 16GB 及以上显存使用。"
+        },
+        "omniasr-llm-3b-v2": {
+          "desc": "Meta 3B 大参数 LLM 模型（hf-audio/omniasr-llm-3b-v2）：具备强多口音泛化与完整标点生成能力，建议 16GB+ 显存使用 bfloat16/float16 推理。"
+        },
+        "omniasr-ctc-7b-v2": {
+          "desc": "Meta 7B 旗舰 CTC 模型（hf-audio/omniasr-ctc-7b-v2）：1,600+ 语种极限声学表征，建议 24GB 以上显存显卡使用（16GB 卡可能显存不足）。"
+        },
+        "omniasr-llm-7b-v2": {
+          "desc": "Meta 7B 旗舰 LLM 模型（hf-audio/omniasr-llm-7b-v2）：Meta 开源最强多语种大模型，带完整标点与极低错误率，建议 32GB+ 显存或工作站显卡使用。"
+        }
+      },
+      "bundleModel": {
+        "name": "Qwen3-ASR-1.7B + ForcedAligner-0.6B（约 5.6 GB）",
+        "desc": "包含主识别模型（1.7B）与词级时间戳对齐模型（0.6B），支持 30+ 语种与 22 种中文方言。"
+      }
     },
     "sherpa": {
       "name": "本地多模型引擎",

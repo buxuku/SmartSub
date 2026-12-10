@@ -2,6 +2,7 @@ import type { FileRun, StageId, TaskRun } from '../../../types/taskRun';
 import { digestValue } from './service';
 import type { StageArtifactStore } from './artifacts';
 import { resolveEffectiveSettings } from '../../../types/subtitleOutcome';
+import { isOmniAsrModelId } from '../../../types/qwenGpuModels';
 const pick = (source: Record<string, any> = {}, keys: string[]) =>
   Object.fromEntries(
     keys
@@ -68,12 +69,24 @@ export function stageConfiguration(run: TaskRun, id: StageId) {
       'speakerDiarization',
       'saveAudio',
     ]);
-  if (id === 'extractSubtitle')
+  if (id === 'extractSubtitle') {
+    const effectiveEngine =
+      config.transcriptionEngine || settings.transcriptionEngine;
+    const qwenGpuUsesGlossary =
+      effectiveEngine === 'qwenGpu' &&
+      !isOmniAsrModelId(config.model) &&
+      config.qwenGpuUseGlossary !== false;
     return {
       // New recognition parameters are conservative cache misses unless explicitly owned downstream.
       config: Object.fromEntries(
         Object.entries(config).filter(([key]) => !nonRecognitionKeys.has(key)),
       ),
+      ...(qwenGpuUsesGlossary
+        ? {
+            glossaryIds: config.glossaryIds,
+            glossaries: run.resolvedConfig.glossaries,
+          }
+        : {}),
       settings: Object.fromEntries(
         Object.entries(resolveEffectiveSettings(config, settings)).filter(
           ([key]) =>
@@ -97,6 +110,7 @@ export function stageConfiguration(run: TaskRun, id: StageId) {
       ),
       modelIdentity: run.resolvedConfig.modelIdentity,
     };
+  }
   if (id === 'refineSubtitle')
     return {
       config: pick(config, [
