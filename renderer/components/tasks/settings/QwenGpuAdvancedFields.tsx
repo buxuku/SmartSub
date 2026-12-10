@@ -153,18 +153,7 @@ const QwenGpuAdvancedFields: React.FC<{ form: any; model?: string }> = ({
     : QWEN_GPU_ADVANCED_PARAM_SPECS.filter(
         (spec) => spec.runtimeKey === 'batch_size',
       );
-  const badgeText =
-    modelSpec.arch === 'canary-qwen'
-      ? 'Canary-Qwen'
-      : modelSpec.arch === 'firered2-aed'
-        ? 'FireRedASR2-AED'
-        : modelSpec.arch === 'firered2-llm'
-          ? 'FireRedASR2-LLM'
-          : modelSpec.arch === 'omniasr-ctc'
-            ? 'OmniASR-CTC'
-            : modelSpec.arch === 'omniasr-llm'
-              ? 'OmniASR-LLM'
-              : 'Qwen3-ASR GPU';
+  const badgeText = 'PyTorch CUDA';
   const descriptionKey =
     modelSpec.arch === 'canary-qwen'
       ? 'qwenGpuAdvanced.canaryDescription'

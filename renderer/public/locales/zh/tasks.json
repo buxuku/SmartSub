@@ -374,7 +374,7 @@
   "qwenGpuAdvanced": {
     "title": "高级解码参数",
     "summary": "可选；留空使用引擎默认值",
-    "description": "仅对当前 Qwen3-ASR GPU 任务生效。支持热词上下文偏置、ForcedAligner 词级精准对齐及 LLM 解码参数细调；留空使用引擎默认策略。",
+    "description": "仅对当前 PyTorch CUDA（Qwen3-ASR）任务生效。支持热词上下文偏置、ForcedAligner 词级精准对齐及 LLM 解码参数细调；留空使用引擎默认策略。",
     "canaryDescription": "仅对当前 NVIDIA Canary-Qwen-2.5B 任务生效。支持流式 Silero VAD 分片与 Qwen3-1.7B LoRA 解码参数细调（英文转写）；留空使用引擎默认策略。",
     "fireredAedDescription": "仅对当前 FireRedASR2-AED 任务生效。AED 架构内置注意力声学解码与字/词级时间戳，可调节批量推理大小（Batch size）控制显存与速度。",
     "fireredLlmDescription": "仅对当前 FireRedASR2-LLM 任务生效。支持流式 Silero VAD 分片与 Qwen2-7B 解码参数细调；留空使用引擎默认策略。",
@@ -389,13 +389,13 @@
         "hint": "调用 Qwen3-ForcedAligner-0.6B 生成精确词级时间戳，大幅改善断句与时间轴贴合度（不支持的语种自动回退段级时间轴）。"
       },
       "use_glossary": {
-        "label": "自动注入任务词库热词",
-        "hint": "转写阶段自动读取当前任务选中的词库原文并注入 Qwen3-ASR 上下文偏置（最多 200 条 / 2000 字符），提升人名与专有名词识别率。"
+        "label": "转写阶段注入所选词库热词",
+        "hint": "仅控制语音转写阶段：开启后，自动将顶部「词库」所选词条的原文注入 Qwen3-ASR 上下文偏置（最多 200 条 / 2000 字符），减少人名与专有名词错别字。关闭仅停用转写热词（可避免大词库或短缩写误触发），不影响后续 AI 精修与翻译使用该词库。"
       },
       "context": {
         "label": "热词 / 上下文偏置（Context）",
         "placeholder": "可填写专有名词、车队/车手名、人名或专业术语，支持中英文及长句背景说明…",
-        "hint": "直接注入 Qwen3-ASR 的 context 偏置，用于显著降低专有名词、缩略词和口音词的错别字；若已启用“自动注入任务词库热词”，此处填写的内容会与词库热词自动合并生效。"
+        "hint": "直接注入 Qwen3-ASR 的 context 偏置，用于显著降低专有名词、缩略词和口音词的错别字；若已启用“转写阶段注入所选词库热词”，此处填写的内容会与词库热词自动合并生效。"
       },
       "temperature": {
         "label": "采样温度（Temperature）",

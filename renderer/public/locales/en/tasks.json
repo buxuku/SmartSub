@@ -374,7 +374,7 @@
   "qwenGpuAdvanced": {
     "title": "Advanced decoding parameters",
     "summary": "Optional; leave blank to use engine defaults",
-    "description": "Applies only to the current Qwen3-ASR GPU task. Supports hotword context biasing, ForcedAligner word-level alignment, and LLM decoding tuning; blank fields keep engine defaults.",
+    "description": "Applies only to the current PyTorch CUDA (Qwen3-ASR) task. Supports hotword context biasing, ForcedAligner word-level alignment, and LLM decoding tuning; blank fields keep engine defaults.",
     "canaryDescription": "Applies only to the current NVIDIA Canary-Qwen-2.5B task. Supports streaming Silero VAD chunking and Qwen3-1.7B LoRA decoding tuning (English PnC); blank fields keep engine defaults.",
     "fireredAedDescription": "Applies only to the current FireRedASR2-AED task. Uses attention-based encoder-decoder with native word-level timestamps; adjust batch size to balance throughput and VRAM.",
     "fireredLlmDescription": "Applies only to the current FireRedASR2-LLM task. Supports streaming Silero VAD chunking and Qwen2-7B decoding tuning; blank fields keep engine defaults.",
@@ -389,13 +389,13 @@
         "hint": "Uses Qwen3-ForcedAligner-0.6B for precise word-level timing and better subtitle segmentation (falls back to segment timing for unsupported languages)."
       },
       "use_glossary": {
-        "label": "Auto-inject task glossary hotwords",
-        "hint": "Automatically reads source terms from the task's selected glossaries into Qwen3-ASR context biasing during transcription (up to 200 terms / 2000 chars)."
+        "label": "Inject selected glossary as ASR hotwords",
+        "hint": "Controls the ASR transcription stage only: reads source terms from the task's selected glossary into Qwen3-ASR context biasing (up to 200 terms / 2000 chars) to improve proper-noun recognition. Turning this off only skips ASR hotwords (useful if large glossaries or short acronyms cause hallucinations) and does not affect AI refinement or translation."
       },
       "context": {
         "label": "Hotwords / Context bias",
         "placeholder": "Enter proper nouns, driver/team names, acronyms, or background notes…",
-        "hint": "Passed to Qwen3-ASR context biasing to improve accuracy on domain-specific terminology and names; when task glossary auto-injection is enabled, custom text here is merged with glossary hotwords."
+        "hint": "Passed to Qwen3-ASR context biasing to improve accuracy on domain-specific terminology and names; when \"Inject selected glossary as ASR hotwords\" is enabled, custom text here is merged with glossary hotwords."
       },
       "temperature": {
         "label": "Sampling temperature",
