@@ -76,6 +76,44 @@ export function layoutSubtitleText(
     : flat;
 }
 
+const dedupPunctuation =
+  /[\s\u3000,，.。!！?？;；:：、…·“”‘’"'《》〈〉「」『』（）()【】[\]]+/gu;
+
+function normalizeForBilingualDedup(text: string): string {
+  const trimmed = (text || '').normalize('NFKC').trim();
+  if (!trimmed) return '';
+  // Preserve sign/unit symbols (- + $ % /) so numeric differences are never merged.
+  const stripped = trimmed.replace(dedupPunctuation, '').toLowerCase();
+  return stripped || trimmed.replace(/\s+/gu, '').toLowerCase();
+}
+
+export function isBilingualDuplicate(source: string, target: string): boolean {
+  if (!(source || '').trim() || !(target || '').trim()) return false;
+  return normalizeForBilingualDedup(source) === normalizeForBilingualDedup(target);
+}
+
+export function renderBilingualCueText(
+  sourceContent: string,
+  targetContent: string,
+  contentType: string,
+): string {
+  if (contentType === 'source') return sourceContent;
+  if (
+    contentType === 'sourceAndTranslate' ||
+    contentType === 'translateAndSource'
+  ) {
+    if (isBilingualDuplicate(sourceContent, targetContent)) {
+      return targetContent;
+    }
+    if (!sourceContent.trim()) return targetContent;
+    if (!targetContent.trim()) return sourceContent;
+    return contentType === 'sourceAndTranslate'
+      ? `${sourceContent}\n${targetContent}`
+      : `${targetContent}\n${sourceContent}`;
+  }
+  return targetContent;
+}
+
 export function layoutSubtitleColumns(
   source: string,
   target: string,
@@ -87,6 +125,9 @@ export function layoutSubtitleColumns(
     contentType === 'sourceAndTranslate' ||
     contentType === 'translateAndSource'
   ) {
+    if (isBilingualDuplicate(source, target)) {
+      return layoutSubtitleText(speakerPrefix + target, options);
+    }
     const columns =
       contentType === 'sourceAndTranslate'
         ? [source, target]
