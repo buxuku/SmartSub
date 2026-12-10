@@ -14,10 +14,14 @@ import DownModelButton from '@/components/DownModelButton';
 import useLocalStorageState from 'hooks/useLocalStorageState';
 import {
   modelCategories,
-  getRecommendedCategory,
   cn,
   type ModelInfo,
 } from 'lib/utils';
+import {
+  buildHardwareProfile,
+  recommendBuiltinModelCategory,
+} from 'lib/hardwareRecommendation';
+import type { GpuEnvironment } from '../../../types/addon';
 import { isProviderConfigured } from 'lib/providerUtils';
 import { resolveEngine, getInstalledModelsForEngine } from 'lib/engineModels';
 import type { TranscriptionEngine } from '../../../types/engine';
@@ -131,6 +135,7 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
 
   const [step, setStep] = useState(0);
   const [totalMemoryGB, setTotalMemoryGB] = useState<number | undefined>();
+  const [gpuEnv, setGpuEnv] = useState<GpuEnvironment | null>(null);
   const [engine, setEngine] = useState<TranscriptionEngine>('builtin');
   const [installedCount, setInstalledCount] = useState(0);
   const [downloadDone, setDownloadDone] = useState(false);
@@ -170,6 +175,7 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
         setInstalledCount(modelCount);
 
         const env = await window?.ipc?.invoke('get-gpu-environment');
+        setGpuEnv(env ?? null);
         const active = await window?.ipc?.invoke('get-active-backend');
         if (env?.platform === 'darwin') {
           setAccel({ ready: true, descKey: 'onboarding.accelDescMac' });
@@ -189,7 +195,9 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
     })();
   }, [open]);
 
-  const recommendedId = getRecommendedCategory(totalMemoryGB ?? 8);
+  const recommendedId = recommendBuiltinModelCategory(
+    buildHardwareProfile(totalMemoryGB, gpuEnv),
+  );
   const recommendedModel = modelCategories
     .find((c) => c.id === recommendedId)
     ?.models.find((m) => !m.isQuantized && !m.isEnglishOnly);

@@ -111,3 +111,111 @@ export function buildFasterWhisperAdvancedParams(
   }
   return params as FasterWhisperAdvancedParams;
 }
+
+/**
+ * Qwen3-ASR-1.7B + ForcedAligner GPU 引擎支持透传的任务级细调参数。
+ */
+export const QWEN_GPU_ADVANCED_PARAM_SPECS = [
+  {
+    settingKey: 'qwenGpuTemperature',
+    runtimeKey: 'temperature',
+    min: 0,
+    max: 2,
+    step: 0.05,
+    integer: false,
+    engineDefault: 0,
+  },
+  {
+    settingKey: 'qwenGpuTopP',
+    runtimeKey: 'top_p',
+    min: 0.1,
+    max: 1,
+    step: 0.05,
+    integer: false,
+    engineDefault: 1,
+  },
+  {
+    settingKey: 'qwenGpuRepetitionPenalty',
+    runtimeKey: 'repetition_penalty',
+    min: 1,
+    max: 2,
+    step: 0.05,
+    integer: false,
+    engineDefault: 1,
+  },
+  {
+    settingKey: 'qwenGpuMaxNewTokens',
+    runtimeKey: 'max_new_tokens',
+    min: 64,
+    max: 4096,
+    step: 64,
+    integer: true,
+    engineDefault: 512,
+  },
+  {
+    settingKey: 'qwenGpuBatchSize',
+    runtimeKey: 'batch_size',
+    min: 1,
+    max: 32,
+    step: 1,
+    integer: true,
+    engineDefault: 4,
+  },
+] as const;
+
+export type QwenGpuAdvancedParamSpec =
+  (typeof QWEN_GPU_ADVANCED_PARAM_SPECS)[number];
+
+export type QwenGpuAdvancedSettingKey =
+  (typeof QWEN_GPU_ADVANCED_PARAM_SPECS)[number]['settingKey'];
+
+export type QwenGpuAdvancedRuntimeKey =
+  (typeof QWEN_GPU_ADVANCED_PARAM_SPECS)[number]['runtimeKey'];
+
+export interface QwenGpuAdvancedParams {
+  temperature?: number;
+  top_p?: number;
+  repetition_penalty?: number;
+  max_new_tokens?: number;
+  batch_size?: number;
+  use_forced_aligner?: boolean;
+  context?: string;
+}
+
+export function supportsQwenGpuAdvancedParams(
+  engine: unknown,
+): engine is 'qwenGpu' {
+  return engine === 'qwenGpu';
+}
+
+export function isValidQwenGpuAdvancedParamValue(
+  value: unknown,
+  spec: Pick<QwenGpuAdvancedParamSpec, 'min' | 'max' | 'integer'>,
+): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= spec.min &&
+    value <= spec.max &&
+    (!spec.integer || Number.isInteger(value))
+  );
+}
+
+export function buildQwenGpuAdvancedParams(
+  config: Record<string, unknown> | undefined,
+): QwenGpuAdvancedParams {
+  const params: Record<string, number | boolean | string> = {};
+  for (const spec of QWEN_GPU_ADVANCED_PARAM_SPECS) {
+    const value = config?.[spec.settingKey];
+    if (isValidQwenGpuAdvancedParamValue(value, spec)) {
+      params[spec.runtimeKey] = value;
+    }
+  }
+  if (typeof config?.qwenGpuUseForcedAligner === 'boolean') {
+    params.use_forced_aligner = config.qwenGpuUseForcedAligner;
+  }
+  if (typeof config?.qwenGpuContext === 'string' && config.qwenGpuContext.trim()) {
+    params.context = config.qwenGpuContext.trim();
+  }
+  return params as QwenGpuAdvancedParams;
+}

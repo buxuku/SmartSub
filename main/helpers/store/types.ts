@@ -109,6 +109,10 @@ export type StoreType = {
     fasterWhisperDevice?: 'auto' | 'cpu' | 'cuda';
     fasterWhisperComputeType?: string;
     fasterWhisperModelsPath?: string;
+    /** Qwen3-ASR GPU 推理设备、精度与模型目录覆盖 */
+    qwenGpuDevice?: 'cuda' | 'auto' | 'cpu';
+    qwenGpuDtype?: 'auto' | 'bfloat16' | 'float16' | 'float32';
+    qwenGpuModelsPath?: string;
     /** funasr 模型根目录覆盖；缺省回退 userData/models/funasr */
     funasrModelsPath?: string;
     /** qwen 模型根目录覆盖；缺省回退 userData/models/qwen */

@@ -62,6 +62,11 @@
   "recommendedHero": "为这台电脑推荐：{{model}}",
   "recommendedBasis": "依据：本机内存 {{memory}}GB",
   "recommendedBasisWithGpu": "依据：本机内存 {{memory}}GB · GPU 加速可用",
+  "recommendedBasisFull": "依据：{{gpu}}（{{vram}}GB 显存）· 本机内存 {{memory}}GB",
+  "recommendedBasisApple": "依据：{{gpu}}（统一内存 {{memory}}GB）",
+  "recommendedBasisGpuNoVram": "依据：{{gpu}} · 本机内存 {{memory}}GB",
+  "recommendedBasisCpu": "依据：CPU 模式 · 本机内存 {{memory}}GB",
+  "recommendedLocalCliHint": "{{basis}} · 推荐命令行参数：--model {{model}}",
   "oneClickDownload": "一键下载（{{size}}）",
   "alreadyInstalled": "已安装，随时可用",
   "tier": {

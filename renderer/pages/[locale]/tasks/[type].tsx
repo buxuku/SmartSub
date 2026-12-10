@@ -200,6 +200,42 @@ export default function TaskPage() {
         currentRun.files.map((file) => taskDraftInput(file.input)),
       ),
   );
+  const canAppendMidRun = Boolean(
+    currentRun &&
+      !currentRun.legacy &&
+      projectId &&
+      typeDef &&
+      [
+        'preparing',
+        'queued',
+        'running',
+        'pausing',
+        'paused',
+        'waiting_review',
+      ].includes(currentRun.status),
+  );
+  const importDisabled = configLocked && !canAppendMidRun;
+  const pendingNewFiles = useMemo(() => {
+    if (!currentRun) return [] as IFiles[];
+    const existingIds = new Set(currentRun.files.map((f) => f.fileId));
+    const existingPaths = new Set(currentRun.files.map((f) => f.input.filePath));
+    return (files as IFiles[]).filter(
+      (f) => !existingIds.has(f.uuid) && !existingPaths.has(f.filePath),
+    );
+  }, [currentRun, files]);
+  const retainsAllCurrentRunFiles = useMemo(() => {
+    if (!currentRun) return false;
+    const activeIds = new Set((files as IFiles[]).map((f) => f.uuid));
+    return currentRun.files.every((f) => activeIds.has(f.fileId));
+  }, [currentRun, files]);
+  const canAppendNewFilesOnly = Boolean(
+    currentRun &&
+      !currentRun.legacy &&
+      projectId &&
+      pendingNewFiles.length > 0 &&
+      retainsAllCurrentRunFiles &&
+      !runConfigChanged,
+  );
   /** 来自加载（而非用户/任务事件）的 files 引用，避免回写存储 */
   const loadedFilesRef = useRef<any[] | null>(null);
   const projectIdRef = useRef<string | null>(null);
@@ -490,11 +526,55 @@ export default function TaskPage() {
     [files, manuscriptPool, t],
   );
 
+  const enqueueFilesToCurrentRun = useCallback(
+    async (incomingFiles: IFiles[]) => {
+      if (!projectId || !currentRun || !incomingFiles?.length) return null;
+      try {
+        const res = await window.ipc.invoke('taskRuns:appendFiles', {
+          projectId,
+          expectedRunId: currentRun.runId,
+          files: incomingFiles,
+        });
+        if (res?.addedFileIds?.length > 0) {
+          toast.success(
+            t(
+              ['paused', 'pausing'].includes(res.run?.status)
+                ? 'processing.midRunAddedPaused'
+                : 'processing.midRunAdded',
+              { count: res.addedFileIds.length },
+            ),
+          );
+        }
+        if (res?.skippedDuplicates > 0) {
+          toast.info(t('skippedDuplicates', { count: res.skippedDuplicates }));
+        }
+        if (res?.rejectedIncompatible > 0) {
+          toast.error(
+            t(
+              typeDef?.accepts === 'subtitle'
+                ? 'processing.midRunSubtitleOnly'
+                : 'processing.midRunMediaOnly',
+            ),
+          );
+        }
+        return res;
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : String(error));
+        return null;
+      }
+    },
+    [projectId, currentRun, typeDef?.accepts, t],
+  );
+
   // 统一导入入口：支持文件选择对话框（file-selected）与外部事件传入
   const appendFiles = useCallback(
     (incoming: IFiles[]) => {
-      if (configLocked) return;
       if (!incoming?.length) return;
+      if (canAppendMidRun) {
+        void enqueueFilesToCurrentRun(incoming);
+        return;
+      }
+      if (configLocked) return;
 
       // 若当前任务为需要模型的媒体转写类任务，支持自动分离媒体与参考文稿并进行同名配对
       if (typeDef?.needsModel) {
@@ -530,6 +610,8 @@ export default function TaskPage() {
       handleIncomingMediaAndManuscripts,
       t,
       configLocked,
+      canAppendMidRun,
+      enqueueFilesToCurrentRun,
     ],
   );
 
@@ -1101,15 +1183,18 @@ export default function TaskPage() {
   const handleRetryFailed = handleRetryFiles;
 
   const handleImport = useCallback(() => {
-    if (configLocked) return;
-    const fileType =
-      typeDef?.accepts === 'subtitle'
+    if (importDisabled) return;
+    const fileType = canAppendMidRun
+      ? typeDef?.accepts === 'subtitle'
+        ? 'srt'
+        : 'media'
+      : typeDef?.accepts === 'subtitle'
         ? 'srt'
         : typeDef?.needsModel
           ? 'media-and-manuscript'
           : 'media';
     window?.ipc?.send('openDialog', { dialogType: 'openDialog', fileType });
-  }, [typeDef, configLocked]);
+  }, [typeDef, importDisabled, canAppendMidRun]);
 
   // Cmd/Ctrl+O 导入文件（任务页范围）
   useHotkeys([
@@ -1334,7 +1419,7 @@ export default function TaskPage() {
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    setIsDragging(true);
+    if (!importDisabled) setIsDragging(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
@@ -1401,7 +1486,7 @@ export default function TaskPage() {
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    if (!typeDef || configLocked) return;
+    if (!typeDef || importDisabled) return;
 
     const paths: string[] = [];
     const droppedFiles = e.dataTransfer.files;
@@ -1416,6 +1501,30 @@ export default function TaskPage() {
     }
 
     if (paths.length > 0) {
+      if (canAppendMidRun) {
+        if (typeDef.accepts === 'subtitle') {
+          const dropped = await window?.ipc?.invoke('getDroppedFiles', {
+            files: paths,
+            taskType: 'translate',
+          });
+          if (!dropped?.length) {
+            toast.error(t('processing.midRunSubtitleOnly'));
+          } else {
+            appendFiles(dropped);
+          }
+        } else {
+          const dropped = await window?.ipc?.invoke('getDroppedFiles', {
+            files: paths,
+            taskType: 'media',
+          });
+          if (!dropped?.length) {
+            toast.error(t('processing.midRunMediaOnly'));
+          } else {
+            appendFiles(dropped);
+          }
+        }
+        return;
+      }
       if (typeDef.accepts === 'subtitle') {
         const dropped = await window?.ipc?.invoke('getDroppedFiles', {
           files: paths,
@@ -1733,7 +1842,16 @@ export default function TaskPage() {
             size="sm"
             className="h-8 text-xs gap-1.5"
             onClick={handleImport}
-            disabled={configLocked}
+            disabled={importDisabled}
+            title={
+              canAppendMidRun
+                ? t(
+                    typeDef?.accepts === 'subtitle'
+                      ? 'processing.midRunImportSubtitleTip'
+                      : 'processing.midRunImportMediaTip',
+                  )
+                : undefined
+            }
           >
             <Import className="h-3.5 w-3.5" />
             {t('import')}
@@ -2018,17 +2136,32 @@ export default function TaskPage() {
         <div className="mt-3 flex items-center justify-between flex-shrink-0">
           <span className="text-xs text-muted-foreground">
             {currentRun
-              ? t(
-                  configLocked
-                    ? 'processing.configLocked'
-                    : 'processing.adjustAndRepeat',
-                )
+              ? canAppendMidRun
+                ? t('processing.configLockedAppendable')
+                : canAppendNewFilesOnly
+                  ? t('processing.pendingNewFilesHint', {
+                      count: pendingNewFiles.length,
+                    })
+                  : t(
+                      configLocked
+                        ? 'processing.configLocked'
+                        : 'processing.adjustAndRepeat',
+                    )
               : files.length > 0
                 ? t('taskCount', { count: files.length })
                 : ''}
           </span>
           <TaskControls
             allowRetry={!runConfigChanged && !runInputsChanged}
+            preferStartLabel={canAppendNewFilesOnly}
+            onAppendNewFiles={
+              canAppendNewFilesOnly
+                ? async () => {
+                    const res = await enqueueFilesToCurrentRun(pendingNewFiles);
+                    return Boolean(res && res.addedFileIds.length > 0);
+                  }
+                : undefined
+            }
             ready={
               projectReady &&
               dependencies.loaded &&

@@ -68,7 +68,7 @@ export function stageConfiguration(run: TaskRun, id: StageId) {
       'speakerDiarization',
       'saveAudio',
     ]);
-  if (id === 'extractSubtitle')
+  if (id === 'extractSubtitle') {
     return {
       // New recognition parameters are conservative cache misses unless explicitly owned downstream.
       config: Object.fromEntries(
@@ -97,6 +97,7 @@ export function stageConfiguration(run: TaskRun, id: StageId) {
       ),
       modelIdentity: run.resolvedConfig.modelIdentity,
     };
+  }
   if (id === 'refineSubtitle')
     return {
       config: pick(config, [

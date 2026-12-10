@@ -24,6 +24,8 @@ import type { AsrProvider } from '../../types/asrProvider';
 interface IProps {
   modelsInstalled?: string[];
   fasterWhisperModelsInstalled?: string[];
+  qwenGpuRuntimeStatus?: EngineStatus;
+  qwenGpuModelsInstalled?: string[];
   funasrVadInstalled?: boolean;
   funasrAsrModelsInstalled?: string[];
   /** faster-whisper 运行时状态（用于过滤未装引擎的模型，state==='ready' 方可选） */
@@ -81,6 +83,8 @@ const Models = React.forwardRef<
   const {
     modelsInstalled,
     fasterWhisperModelsInstalled,
+    qwenGpuRuntimeStatus,
+    qwenGpuModelsInstalled,
     funasrVadInstalled,
     funasrAsrModelsInstalled,
     pythonEngineStatus,
@@ -109,6 +113,8 @@ const Models = React.forwardRef<
     {
       modelsInstalled,
       fasterWhisperModelsInstalled,
+      qwenGpuRuntimeStatus,
+      qwenGpuModelsInstalled,
       funasrVadInstalled,
       funasrAsrModelsInstalled,
       pythonEngineStatus,

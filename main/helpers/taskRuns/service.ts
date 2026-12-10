@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import type { IFiles } from '../../../types';
 import {
   TASK_RUN_SCHEMA_VERSION,
@@ -26,6 +27,62 @@ export function stableJson(value: any): string {
       .join(',')}}`;
   return JSON.stringify(value);
 }
+const COMPATIBLE_MEDIA_EXTENSIONS = new Set([
+  '.mp4',
+  '.avi',
+  '.mov',
+  '.mkv',
+  '.flv',
+  '.wmv',
+  '.webm',
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.aac',
+  '.wma',
+  '.flac',
+  '.m4a',
+  '.aiff',
+  '.ape',
+  '.opus',
+  '.ac3',
+  '.amr',
+  '.au',
+  '.mid',
+  '.3gp',
+  '.asf',
+  '.rm',
+  '.rmvb',
+  '.vob',
+  '.ts',
+  '.mts',
+  '.m2ts',
+]);
+
+const COMPATIBLE_SUBTITLE_EXTENSIONS = new Set([
+  '.srt',
+  '.vtt',
+  '.ass',
+  '.ssa',
+  '.lrc',
+  '.txt',
+]);
+
+export function isFileCompatibleWithTaskType(
+  filePath: string,
+  taskType: string,
+): boolean {
+  const ext = path.extname(filePath || '').toLowerCase();
+  if (!ext) return false;
+  if (taskType === 'translateOnly') {
+    return COMPATIBLE_SUBTITLE_EXTENSIONS.has(ext);
+  }
+  if (taskType === 'generateOnly' || taskType === 'generateAndTranslate') {
+    return COMPATIBLE_MEDIA_EXTENSIONS.has(ext);
+  }
+  return false;
+}
+
 export const digestValue = (value: unknown) =>
   createHash('sha256').update(stableJson(value)).digest('hex');
 export function assertValidRunInput(input: {
@@ -363,6 +420,101 @@ export function createTaskRunService(
       }
       run.commands[input.requestId] = { fingerprint };
       return save(run);
+    },
+    appendFiles(input: {
+      projectId: string;
+      expectedRunId: string;
+      files: IFiles[];
+    }) {
+      const run = get(input.projectId);
+      if (!run || run.runId !== input.expectedRunId)
+        throw new Error('TASK_RUN_CONFLICT');
+      if (run.legacy) throw new Error('TASK_HISTORY_READ_ONLY');
+      if (['cancelling', 'cancelled'].includes(run.status))
+        throw new Error('TASK_RUN_CONFLICT');
+
+      const seenIds = new Set(run.files.map((f) => f.fileId));
+      const seenPaths = new Set(run.files.map((f) => f.input.filePath));
+      const addedFileIds: string[] = [];
+      let skippedDuplicates = 0;
+      let rejectedIncompatible = 0;
+
+      for (const file of input.files || []) {
+        if (!file?.uuid || typeof file.filePath !== 'string' || !file.filePath) {
+          rejectedIncompatible++;
+          continue;
+        }
+        if (!isFileCompatibleWithTaskType(file.filePath, run.config?.taskType)) {
+          rejectedIncompatible++;
+          continue;
+        }
+        if (seenIds.has(file.uuid) || seenPaths.has(file.filePath)) {
+          skippedDuplicates++;
+          continue;
+        }
+        seenIds.add(file.uuid);
+        seenPaths.add(file.filePath);
+
+        const plan = buildFileStagePlan(file, run.config);
+        run.files.push({
+          fileId: file.uuid,
+          input: structuredClone(file),
+          projection: structuredClone(file),
+          stages: Object.fromEntries(
+            plan.map((id, i) => [
+              id,
+              {
+                id,
+                version: id === 'exportSubtitle' ? 2 : 1,
+                dependencies: i ? [plan[i - 1]] : [],
+                status: 'pending',
+                progress: 0,
+                sequence: 0,
+                artifacts: [],
+              },
+            ]),
+          ),
+        });
+        addedFileIds.push(file.uuid);
+      }
+
+      if (!addedFileIds.length) {
+        return {
+          run,
+          addedFileIds,
+          skippedDuplicates,
+          rejectedIncompatible,
+        };
+      }
+
+      // 若此前已全部完成/待复核，重新聚合为 queued（保持 paused/pausing 原样暂停）
+      if (
+        ['succeeded', 'failed', 'interrupted', 'waiting_review'].includes(
+          run.status,
+        )
+      ) {
+        run.status = 'queued';
+      }
+      aggregate(run);
+
+      // 推进草稿修订号并使旧草稿失效，避免运行结束切回可编辑态时旧草稿覆盖新增文件
+      const prevDraft = store.readDraft(input.projectId);
+      if (prevDraft) {
+        store.writeDraft(input.projectId, {
+          revision: prevDraft.revision + 1,
+          basedOnRunId: undefined,
+          config: structuredClone(run.config),
+          files: run.files.map((f) => structuredClone(f.input)),
+        });
+      }
+
+      const saved = save(run);
+      return {
+        run: saved,
+        addedFileIds,
+        skippedDuplicates,
+        rejectedIncompatible,
+      };
     },
     beginStage(
       projectId: string,

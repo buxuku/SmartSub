@@ -230,11 +230,26 @@ async function transcribeFasterWhisper(
     ...buildFasterWhisperAdvancedParams(formData),
   };
 
+  // CUDA 回退 CPU 时，GPU 专用精度会导致 CPU 初始化失败，此时回落 auto。
+  const GPU_ONLY_COMPUTE_TYPES = new Set([
+    'float16',
+    'bfloat16',
+    'int8_float16',
+    'int8_bfloat16',
+  ]);
+
   const signal = ctx.signal ?? getTaskContext()?.signal;
 
   // 单次转写尝试：按指定 device 下发，内含进度回传与取消处理。
-  const runAttempt = async (device: 'auto' | 'cpu' | 'cuda') => {
-    const params = { ...baseParams, device };
+  const runAttempt = async (
+    device: 'auto' | 'cpu' | 'cuda',
+    computeTypeOverride?: string,
+  ) => {
+    const params = {
+      ...baseParams,
+      device,
+      compute_type: computeTypeOverride ?? baseParams.compute_type,
+    };
     logMessage(
       `fasterWhisperParams: ${JSON.stringify(params, null, 2)}`,
       'info',
@@ -341,7 +356,12 @@ async function transcribeFasterWhisper(
           'warning',
         );
         try {
-          transcription = await runAttempt('cpu');
+          const fallbackComputeType = GPU_ONLY_COMPUTE_TYPES.has(
+            String(baseParams.compute_type),
+          )
+            ? 'auto'
+            : undefined;
+          transcription = await runAttempt('cpu', fallbackComputeType);
         } catch (cpuError) {
           if (isTaskCancelledError(cpuError)) throw cpuError;
           throw new Error(formatCudaRuntimeHint(cpuError));

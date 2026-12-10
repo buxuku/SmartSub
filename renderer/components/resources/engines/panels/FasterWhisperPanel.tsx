@@ -54,9 +54,12 @@ const variantSize = (v: 'cpu' | 'cuda') =>
 
 const COMPUTE_TYPE_OPTIONS = [
   'auto',
+  'bfloat16',
   'float16',
   'int8',
+  'int8_bfloat16',
   'int8_float16',
+  'int8_float32',
   'float32',
 ] as const;
 
