@@ -14,7 +14,32 @@ import {
 // v25：AI 翻译默认批次与并发调优；AI 断句复用服务商并发配置
 // v26：新增有道免费翻译 youdaoFree；autoFree 未自定义的旧默认回退链改为有道在前
 // v27：Gemini 默认模型 gemini-2.0-flash 已下线，仍使用旧默认值的配置改为 gemini-3.6-flash
-const CURRENT_PROVIDER_VERSION = 27;
+// v28：新增 OpenRouter 翻译服务商
+const CURRENT_PROVIDER_VERSION = 28;
+
+function ensureOpenRouterPreset(providers: Provider[]): Provider[] {
+  if (providers.some((provider) => provider.type === 'openrouter')) {
+    return providers;
+  }
+  const preset = PROVIDER_TYPES.find((type) => type.id === 'openrouter')!;
+  const ids = new Set(providers.map((provider) => provider.id));
+  let id = preset.id;
+  for (let suffix = 1; ids.has(id); suffix++) id = `${preset.id}_${suffix}`;
+  return [
+    ...providers,
+    {
+      id,
+      name: preset.name,
+      type: preset.id,
+      isAi: true,
+      ...Object.fromEntries(
+        preset.fields
+          .filter((field) => field.defaultValue !== undefined)
+          .map((field) => [field.key, field.defaultValue]),
+      ),
+    },
+  ];
+}
 
 export async function getAndInitializeProviders(): Promise<Provider[]> {
   try {
@@ -28,17 +53,24 @@ export async function getAndInitializeProviders(): Promise<Provider[]> {
       return initializeDefaultProviders();
     }
 
-    if (savedVersion === CURRENT_PROVIDER_VERSION) {
+    // v28 only adds a preset. Do not rerun historical migrations for v27 data.
+    if (savedVersion === 27 || savedVersion === CURRENT_PROVIDER_VERSION) {
       const normalizedProviders = normalizeFallbackProviderIds(savedProviders);
-      if (normalizedProviders !== savedProviders) {
-        store.set('translationProviders', normalizedProviders);
+      const reconciledProviders = ensureOpenRouterPreset(normalizedProviders);
+      if (reconciledProviders !== savedProviders) {
+        store.set('translationProviders', reconciledProviders);
       }
-      return normalizedProviders;
+      if (savedVersion !== CURRENT_PROVIDER_VERSION) {
+        store.set('providerVersion', CURRENT_PROVIDER_VERSION);
+      }
+      return reconciledProviders;
     }
 
     // 需要迁移的情况
     logMessage('Migrating providers', 'info');
-    const migratedProviders = migrateProviders(savedProviders);
+    const migratedProviders = ensureOpenRouterPreset(
+      migrateProviders(savedProviders),
+    );
     store.set('translationProviders', migratedProviders);
     store.set('providerVersion', CURRENT_PROVIDER_VERSION);
 

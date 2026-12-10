@@ -280,6 +280,27 @@ async function main() {
     );
   }
 
+  await check('OpenRouter: preset routes to chat completions', async () => {
+    assert.equal(TRANSLATOR_MAP.openrouter, translateWithOpenAI);
+    const config = provider({
+      id: 'openrouter',
+      name: 'OpenRouter',
+      type: 'openrouter',
+      apiUrl: `http://${testHost}/api/v1`,
+      apiKey: 'openrouter-test-key',
+      modelName: 'openai/gpt-4.1-mini',
+    });
+    const result = await call(TRANSLATOR_MAP.openrouter, config);
+    assert.equal(JSON.parse(result)['1'], translatedText);
+    assert.equal(requests.length, 1);
+    assert.equal(new URL(requests[0].url).pathname, '/api/v1/chat/completions');
+    assert.equal(
+      requestDetails[0].headers.authorization,
+      'Bearer openrouter-test-key',
+    );
+    assert.equal(requestDetails[0].body.model, 'openai/gpt-4.1-mini');
+  });
+
   await check(
     'testTranslation returns the translated result through proxy',
     async () => {

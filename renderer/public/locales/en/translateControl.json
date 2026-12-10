@@ -96,6 +96,8 @@
   "azureOpenAiApiKeyTips": "Azure OpenAI API Key — copy from the resource's Keys and Endpoint page.",
   "geminiApiUrlTips": "Gemini OpenAI-compatible endpoint — Google default URL, usually no change needed.",
   "geminiApiKeyTips": "Gemini API Key — create for free in <a href='https://aistudio.google.com/apikey' style='color: blue'>Google AI Studio</a>.",
+  "openrouterApiUrlTips": "OpenRouter API base URL. Subtitle text is sent to OpenRouter and the selected model provider; usage may incur charges.",
+  "openrouterApiKeyTips": "Create an API key on the <a href='https://openrouter.ai/settings/keys' style='color: blue'>OpenRouter API Keys page</a>. Enter the full model ID, such as openai/gpt-4.1-mini.",
   "siliconflowApiUrlTips": "SiliconFlow API URL, default https://api.siliconflow.cn/v1. Register at the <a href='https://cloud.siliconflow.cn/' style='color: blue'>SiliconFlow Cloud</a>.",
   "siliconflowApiKeyTips": "SiliconFlow API Key — create in <a href='https://cloud.siliconflow.cn/account/ak' style='color: blue'>API Key Management</a>.",
   "qwenApiUrlTips": "Qwen OpenAI-compatible endpoint — DashScope default URL, usually no change needed.",
