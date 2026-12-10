@@ -223,60 +223,30 @@ const QwenGpuAdvancedFields: React.FC<{ form: any; model?: string }> = ({
         )}
 
         {modelSpec.supportsContextBias && (
-          <>
-            <FormField
-              control={form.control}
-              name="qwenGpuUseGlossary"
-              render={({ field }) => {
-                const checked = field.value !== false;
-                return (
-                  <FormItem className="space-y-2 rounded-lg border p-2.5">
-                    <div className="flex flex-row items-center justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <FormLabel className="text-sm font-medium">
-                          {t('qwenGpuAdvanced.fields.use_glossary.label')}
-                        </FormLabel>
-                        <p className="text-xs text-muted-foreground">
-                          {t('qwenGpuAdvanced.fields.use_glossary.hint')}
-                        </p>
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={checked}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                    </div>
-                  </FormItem>
-                );
-              }}
-            />
-
-            <FormField
-              control={form.control}
-              name="qwenGpuContext"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('qwenGpuAdvanced.fields.context.label')}
-                  </FormLabel>
-                  <FormControl>
-                    <Textarea
-                      className="min-h-[68px] text-xs"
-                      placeholder={t(
-                        'qwenGpuAdvanced.fields.context.placeholder',
-                      )}
-                      value={field.value || ''}
-                      onChange={field.onChange}
-                    />
-                  </FormControl>
-                  <FormDescription className="text-xs">
-                    {t('qwenGpuAdvanced.fields.context.hint')}
-                  </FormDescription>
-                </FormItem>
-              )}
-            />
-          </>
+          <FormField
+            control={form.control}
+            name="qwenGpuContext"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  {t('qwenGpuAdvanced.fields.context.label')}
+                </FormLabel>
+                <FormControl>
+                  <Textarea
+                    className="min-h-[68px] text-xs"
+                    placeholder={t(
+                      'qwenGpuAdvanced.fields.context.placeholder',
+                    )}
+                    value={field.value || ''}
+                    onChange={field.onChange}
+                  />
+                </FormControl>
+                <FormDescription className="text-xs">
+                  {t('qwenGpuAdvanced.fields.context.hint')}
+                </FormDescription>
+              </FormItem>
+            )}
+          />
         )}
 
         {visibleSpecs.map((spec) => (
@@ -325,10 +295,6 @@ const QwenGpuAdvancedFields: React.FC<{ form: any; model?: string }> = ({
               });
             }
             if (modelSpec.supportsContextBias) {
-              form.setValue('qwenGpuUseGlossary', true, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
               form.setValue('qwenGpuContext', '', {
                 shouldDirty: true,
                 shouldValidate: true,

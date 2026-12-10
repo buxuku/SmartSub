@@ -24,8 +24,6 @@ import { getExtraResourcesPath } from '../utils';
 import { getNumericSetting, getWhisperLanguage } from './transcribeShared';
 import { resolveEffectiveSettings } from './outcomePresets';
 import { sanitizeQwenAsrText } from './qwenText';
-import { describeGlossaryContext } from '../../glossary/core';
-import { getTaskGlossaryResolution } from '../glossaryManager';
 import type { TranscribeContext, TranscriptionEngineAdapter } from './types';
 import {
   DEFAULT_QWEN_GPU_MODEL_ID,
@@ -54,76 +52,6 @@ import {
 } from '../qwenGpu/runtimeInstaller';
 
 const activeQwenGpuTranscribeIds = new Set<string>();
-
-const MAX_GLOSSARY_HOTWORD_TERMS = 200;
-const MAX_GLOSSARY_HOTWORD_CHARS = 2000;
-
-export function selectGlossaryHotwordTerms(
-  entries: ReadonlyArray<{ source?: string }>,
-  maxTerms = MAX_GLOSSARY_HOTWORD_TERMS,
-  maxChars = MAX_GLOSSARY_HOTWORD_CHARS,
-): {
-  text: string;
-  includedCount: number;
-  totalCount: number;
-  truncated: boolean;
-} {
-  const terms: string[] = [];
-  const seen = new Set<string>();
-  let totalChars = 0;
-  let totalCount = 0;
-  let truncated = false;
-
-  for (const entry of entries) {
-    const raw = typeof entry?.source === 'string' ? entry.source.trim() : '';
-    if (!raw) continue;
-    const key = raw.normalize('NFKC').toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    totalCount += 1;
-
-    if (terms.length >= maxTerms) {
-      truncated = true;
-      continue;
-    }
-
-    const sepLen = terms.length > 0 ? 2 : 0;
-    if (totalChars + sepLen + raw.length > maxChars) {
-      if (terms.length === 0) {
-        const clipped = raw.slice(0, maxChars);
-        terms.push(clipped);
-        totalChars = clipped.length;
-      }
-      truncated = true;
-      continue;
-    }
-
-    terms.push(raw);
-    totalChars += sepLen + raw.length;
-  }
-
-  return {
-    text: terms.join(', '),
-    includedCount: terms.length,
-    totalCount,
-    truncated,
-  };
-}
-
-export function buildQwenGpuGlossaryHotwords(glossaryIds?: string[]): {
-  text: string;
-  includedCount: number;
-  totalCount: number;
-  truncated: boolean;
-  sourceLabel: string;
-} {
-  const resolution = getTaskGlossaryResolution(glossaryIds);
-  const selected = selectGlossaryHotwordTerms(resolution.entries);
-  return {
-    ...selected,
-    sourceLabel: describeGlossaryContext('Qwen3-ASR GPU 转写', glossaryIds),
-  };
-}
 
 function cancelQwenGpuTranscription(): void {
   const manager = getPythonRuntimeManager();
@@ -358,38 +286,8 @@ async function transcribeQwenGpu(ctx: TranscribeContext): Promise<string> {
       ...llmDecode,
     };
   } else {
-    const glossaryIds = Array.isArray(formData?.glossaryIds)
-      ? (formData.glossaryIds as string[])
-      : undefined;
-    const useGlossary = formData?.qwenGpuUseGlossary !== false;
-
-    const contextParts: string[] = [];
     const manualContext =
       typeof adv.context === 'string' ? adv.context.trim() : '';
-    if (manualContext) {
-      contextParts.push(manualContext);
-    }
-    if (useGlossary) {
-      const hotwords = buildQwenGpuGlossaryHotwords(glossaryIds);
-      if (hotwords.text) {
-        contextParts.push(hotwords.text);
-        logMessage(
-          `qwen3-asr-gpu glossary hotwords injected: ${hotwords.includedCount}/${hotwords.totalCount} terms (${hotwords.text.length} chars)${hotwords.truncated ? ' [truncated]' : ''} [${hotwords.sourceLabel}]`,
-          'info',
-        );
-      } else {
-        logMessage(
-          `qwen3-asr-gpu glossary hotwords skipped: 0 terms [${hotwords.sourceLabel}]`,
-          'info',
-        );
-      }
-    } else {
-      logMessage(
-        'qwen3-asr-gpu glossary hotwords disabled by task setting',
-        'info',
-      );
-    }
-    const mergedContext = contextParts.join('\n');
 
     params = {
       engine: 'qwen_gpu',
@@ -417,7 +315,7 @@ async function transcribeQwenGpu(ctx: TranscribeContext): Promise<string> {
       ),
       vad_speech_pad_ms: getNumericSetting(settings.vadSpeechPad, 200),
       ...adv,
-      ...(mergedContext ? { context: mergedContext } : {}),
+      ...(manualContext ? { context: manualContext } : {}),
     };
   }
 

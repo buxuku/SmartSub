@@ -1,9 +1,10 @@
 """Qwen3-ASR-1.7B + Qwen3-ForcedAligner-0.6B GPU 推理引擎（流式 Silero VAD 分片）。"""
 
-from collections import deque
+from collections import Counter, deque
 import gc
 import logging
 import os
+import re
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -445,13 +446,95 @@ def _is_cjk_or_punct(text: str) -> bool:
     )
 
 
+def _compile_context_matchers(context: str) -> List[Tuple[int, str, re.Pattern]]:
+    """提取词库/上下文中的独立词条，预编译用于检测 Context Echo 幻觉。"""
+    if not context:
+        return []
+    matchers: List[Tuple[int, str, re.Pattern]] = []
+    seen = set()
+    for raw in re.split(r"[\r\n,;，；、|]+", context):
+        term = re.sub(r"\s+", " ", raw.strip().lower())
+        if len(term) < 4 or term in seen:
+            continue
+        seen.add(term)
+        left_b = r"(?<![a-z0-9])" if re.match(r"[a-z0-9]", term[0]) else ""
+        right_b = r"(?![a-z0-9])" if re.match(r"[a-z0-9]", term[-1]) else ""
+        pat = re.compile(f"{left_b}{re.escape(term)}{right_b}")
+        matchers.append((len(matchers), term, pat))
+    return matchers
+
+
+def _detect_context_hallucination(
+    text: str,
+    ctx_matchers: List[Tuple[int, str, re.Pattern]],
+    duration_sec: float,
+) -> Optional[str]:
+    """检测自回归模型是否陷入背诵 context 清单、循环复读或极高语速幻觉。"""
+    if not text:
+        return None
+    text_lower = re.sub(r"\s+", " ", text.lower()).strip()
+    dur = max(1.0, float(duration_sec or 0.0))
+
+    latin_words = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", text_lower)
+    cjk_chars = re.findall(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", text_lower)
+
+    if (len(latin_words) >= 30 and len(latin_words) / dur > 6.5) or (
+        len(cjk_chars) >= 60 and len(cjk_chars) / dur > 12.0
+    ):
+        return "burst_rate"
+
+    chunks = [
+        c.strip()
+        for c in re.split(r"[,，.。!！?？;\n]+", text_lower)
+        if len(c.strip()) >= 8
+    ]
+    if chunks and max(Counter(chunks).values()) >= 4:
+        return "repeat_loop"
+    if len(latin_words) >= 20:
+        ngrams = [tuple(latin_words[i : i + 4]) for i in range(len(latin_words) - 3)]
+        if ngrams and max(Counter(ngrams).values()) >= 4:
+            return "repeat_loop"
+
+    if ctx_matchers:
+        raw_hits: List[Tuple[int, int, int, int]] = []
+        for ctx_idx, term, pat in ctx_matchers:
+            m = pat.search(text_lower)
+            if m:
+                raw_hits.append((m.start(), m.end(), ctx_idx, len(re.sub(r"\s+", "", term))))
+        if len(raw_hits) >= 5:
+            # 贪心挑选互不重叠的命中词条（长词优先），避免同人名的多别名重复计分
+            raw_hits.sort(key=lambda item: (-(item[1] - item[0]), item[0]))
+            occupied: List[Tuple[int, int]] = []
+            selected: List[Tuple[int, int, int]] = []
+            for start_p, end_p, ctx_idx, compact_len in raw_hits:
+                if any(not (end_p <= os_p or start_p >= oe_p) for os_p, oe_p in occupied):
+                    continue
+                occupied.append((start_p, end_p))
+                selected.append((start_p, ctx_idx, compact_len))
+            selected.sort(key=lambda item: item[0])
+            distinct_hits = len(selected)
+            if distinct_hits >= 5:
+                seq_links = sum(
+                    1
+                    for i in range(distinct_hits - 1)
+                    if 0 < selected[i + 1][1] - selected[i][1] <= 4
+                )
+                matched_chars = sum(item[2] for item in selected)
+                text_chars = max(1, len(re.sub(r"\s+", "", text_lower)))
+                coverage = matched_chars / float(text_chars)
+                if seq_links >= 3 and (coverage >= 0.45 or distinct_hits >= 8):
+                    return "context_echo"
+
+    return None
+
+
 def _format_aligned_words(items: List[Any], offset_sec: float, seg_start: float, seg_end: float) -> List[Dict[str, Any]]:
     words: List[Dict[str, Any]] = []
     for idx, item in enumerate(items):
         tok = str(getattr(item, "text", "") or "").strip()
         if not tok:
             continue
-        s = round(max(seg_start, offset_sec + float(getattr(item, "start_time", 0.0))), 3)
+        s = round(min(seg_end, max(seg_start, offset_sec + float(getattr(item, "start_time", 0.0)))), 3)
         e = round(min(seg_end, max(s, offset_sec + float(getattr(item, "end_time", s)))), 3)
         # 对非 CJK 拉丁单词补前导空格，保证 SmartSub composeWordCues 拼接英文字幕不粘连
         if idx > 0 and not _is_cjk_or_punct(tok) and words and not _is_cjk_or_punct(words[-1]["word"].strip()):
@@ -512,6 +595,7 @@ def transcribe(params: Dict[str, Any], emit_event, is_cancelled) -> Optional[Dic
         if p_txt and p_txt not in ctx_parts:
             ctx_parts.append(p_txt)
     merged_context = "\n".join(ctx_parts)
+    ctx_matchers = _compile_context_matchers(merged_context)
     mapped_lang = _map_language(params.get("language"))
 
     seg_iter = _iter_speech_segments(
@@ -534,12 +618,47 @@ def transcribe(params: Dict[str, Any], emit_event, is_cancelled) -> Optional[Dic
         if not items or is_cancelled():
             return
         audio_inputs = [(wav, SAMPLE_RATE) for (_, _, wav, _) in items]
-        asr_results = asr_model.transcribe(
-            audio=audio_inputs,
-            context=merged_context,
-            language=mapped_lang,
-            return_time_stamps=False,
+        asr_results = list(
+            asr_model.transcribe(
+                audio=audio_inputs,
+                context=merged_context,
+                language=mapped_lang,
+                return_time_stamps=False,
+            )
         )
+
+        # 检测热词上下文背诵 / 自回归循环幻觉，对受影响切片自动去掉 context 重跑兜底
+        if merged_context:
+            retry_indices: List[int] = []
+            retry_reasons: Dict[int, str] = {}
+            for idx, ((start_s, end_s, _wav, _ratio), res) in enumerate(zip(items, asr_results)):
+                txt = (getattr(res, "text", "") or "").strip()
+                reason = _detect_context_hallucination(txt, ctx_matchers, end_s - start_s)
+                if reason:
+                    retry_indices.append(idx)
+                    retry_reasons[idx] = reason
+            if retry_indices and not is_cancelled():
+                retry_audios = [(items[i][2], SAMPLE_RATE) for i in retry_indices]
+                fallback_results = asr_model.transcribe(
+                    audio=retry_audios,
+                    context="",
+                    language=mapped_lang,
+                    return_time_stamps=False,
+                )
+                for i, fb_res in zip(retry_indices, fallback_results):
+                    fb_txt = (getattr(fb_res, "text", "") or "").strip()
+                    s_s, e_s = items[i][0], items[i][1]
+                    fb_reason = _detect_context_hallucination(fb_txt, [], e_s - s_s)
+                    if fb_txt and not fb_reason:
+                        log.warning(
+                            "Qwen3-ASR hallucination guard (%s, %.2fs-%.2fs): retried without context (chars %d -> %d)",
+                            retry_reasons[i],
+                            s_s,
+                            e_s,
+                            len((getattr(asr_results[i], "text", "") or "").strip()),
+                            len(fb_txt),
+                        )
+                        asr_results[i] = fb_res
 
         # 收集非空片段做批式 ForcedAligner 对齐
         align_indices = []

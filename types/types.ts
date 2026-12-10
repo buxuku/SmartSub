@@ -342,7 +342,6 @@ export interface IFormData {
    */
   qwenGpuContext?: string;
   qwenGpuUseForcedAligner?: boolean;
-  qwenGpuUseGlossary?: boolean;
   qwenGpuTemperature?: number;
   qwenGpuTopP?: number;
   qwenGpuRepetitionPenalty?: number;

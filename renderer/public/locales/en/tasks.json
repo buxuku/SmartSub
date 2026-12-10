@@ -388,14 +388,10 @@
         "label": "Enable ForcedAligner word timestamps",
         "hint": "Uses Qwen3-ForcedAligner-0.6B for precise word-level timing and better subtitle segmentation (falls back to segment timing for unsupported languages)."
       },
-      "use_glossary": {
-        "label": "Inject selected glossary as ASR hotwords",
-        "hint": "Controls the ASR transcription stage only: reads source terms from the task's selected glossary into Qwen3-ASR context biasing (up to 200 terms / 2000 chars) to improve proper-noun recognition. Turning this off only skips ASR hotwords (useful if large glossaries or short acronyms cause hallucinations) and does not affect AI refinement or translation."
-      },
       "context": {
         "label": "Hotwords / Context bias",
         "placeholder": "Enter proper nouns, driver/team names, acronyms, or background notes…",
-        "hint": "Passed to Qwen3-ASR context biasing to improve accuracy on domain-specific terminology and names; when \"Inject selected glossary as ASR hotwords\" is enabled, custom text here is merged with glossary hotwords."
+        "hint": "Passed to Qwen3-ASR context biasing to improve accuracy on a few hard-to-hear proper nouns or terms (leave blank to rely on downstream AI refinement and task glossaries)."
       },
       "temperature": {
         "label": "Sampling temperature",
