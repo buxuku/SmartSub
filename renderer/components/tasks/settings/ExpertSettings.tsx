@@ -167,7 +167,9 @@ export default function ExpertSettings({
                   currentOutcome === 'accurate' &&
                     (engine === 'fasterWhisper' || engine === 'qwenGpu')
                     ? 'outcome.accurate.fasterWhisperDesc'
-                    : `outcome.${currentOutcome}.desc`,
+                    : currentOutcome === 'custom' && isQwenGpu
+                      ? 'outcome.custom.qwenGpuDesc'
+                      : `outcome.${currentOutcome}.desc`,
                 )}
               </p>
               {currentOutcome !== 'custom' && (
@@ -249,9 +251,13 @@ export default function ExpertSettings({
                                     ? checked
                                       ? t('vad.qwenGpuOn')
                                       : t('vad.qwenGpuOff')
-                                    : checked
-                                      ? t('vad.on')
-                                      : t('vad.off')}
+                                    : engine === 'fasterWhisper'
+                                      ? checked
+                                        ? t('vad.fasterWhisperOn')
+                                        : t('vad.fasterWhisperOff')
+                                      : checked
+                                        ? t('vad.on')
+                                        : t('vad.off')}
                                 </p>
                               </div>
                               <FormControl>

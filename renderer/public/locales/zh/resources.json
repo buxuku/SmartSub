@@ -121,7 +121,7 @@
       "installing": "正在安装运行环境…",
       "installRuntime": "一键安装 GPU 运行环境（PyTorch CUDA）",
       "uninstall": "卸载",
-      "uninstallConfirm": "卸载将删除独立的 PyTorch CUDA、qwen-asr 与 OmniASR 运行环境（不影响已下载的模型文件），确定卸载？",
+      "uninstallConfirm": "卸载将删除独立的 PyTorch CUDA 运行环境及各推理框架依赖层（不影响已下载的模型文件），确定卸载？",
       "installedVersion": "已安装 v{{version}}",
       "serialNote": "为避免显存争用，PyTorch CUDA 转写任务串行执行（并发为 1）。",
       "advanced": "高级设置",

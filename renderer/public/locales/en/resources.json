@@ -121,7 +121,7 @@
       "installing": "Installing runtime…",
       "installRuntime": "Install GPU Runtime (PyTorch CUDA)",
       "uninstall": "Uninstall",
-      "uninstallConfirm": "Uninstalling removes the isolated PyTorch CUDA, qwen-asr and OmniASR runtime (downloaded model weights are kept). Continue?",
+      "uninstallConfirm": "Uninstalling removes the isolated PyTorch CUDA runtime and model inference overlays (downloaded model weights are kept). Continue?",
       "installedVersion": "Installed v{{version}}",
       "serialNote": "To avoid VRAM contention, PyTorch CUDA transcription runs serially (concurrency = 1).",
       "advanced": "Advanced settings",
@@ -154,7 +154,7 @@
       "downloadBtn": "Download",
       "modelDelete": "Delete",
       "downloading": "Downloading…",
-      "installingRuntimeForModel": "Preparing GPU runtime & OmniASR overlay…",
+      "installingRuntimeForModel": "Preparing PyTorch CUDA runtime & model dependencies…",
       "downloadSource": "Download source",
       "modelSources": {
         "hf-mirror": "HF-Mirror (CN)",

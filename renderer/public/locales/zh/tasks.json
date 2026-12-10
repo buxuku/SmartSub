@@ -296,8 +296,9 @@
     "custom": {
       "title": "手动调节",
       "desc": "手动调整上下文长度、VAD、抗重复等底层参数。",
+      "qwenGpuDesc": "手动调整流式 Silero VAD 开关及灵敏度、语音时长等底层参数。",
       "sectionTitle": "手动调节参数",
-      "sherpaNote": "当前引擎（FunASR / Qwen / FireRed / Parakeet）的 VAD 为结构性常开，且无「上下文长度 / 抗重复」概念。如需细调 VAD 灵敏度，请到「设置」页调整。"
+      "sherpaNote": "当前引擎（FunASR / Qwen / FireRed / Parakeet）的 VAD 为结构性常开，且无「上下文长度 / 抗重复」概念，可直接在下方滑块细调当前任务的 VAD 参数。"
     },
     "compare": {
       "toggle": "看看不同效果的字幕差异",
@@ -317,9 +318,11 @@
     "on": "更快更稳：内置 whisper 引擎只在检测到的语音段内识别，自动跳过静音/背景音，明显减少该处的重复或幻觉字幕；字幕按 token 对齐到语音段，时间轴贴合语音、较稳。",
     "off": "文本最完整：内置 whisper 引擎分段更细、标点更全（短 / 中文件、中文推荐）；静音处的多余字幕由能量兜底压低；faster-whisper 等其他引擎在静音/音乐处仍可能出现重复或幻觉字幕。",
     "hint": "想要最完整文本、最细分段时可关闭；想要最稳时间轴、静音处最少杂字时建议开启。仅作用于当前任务。",
-    "qwenGpuOn": "更快更稳：Qwen3-ASR GPU 会通过流式 Silero VAD 仅识别人声片段，跳过纯静音和背景噪音，大幅提速并降低超长视频显存压力。",
+    "qwenGpuOn": "更快更稳：PyTorch CUDA 引擎会通过流式 Silero VAD 仅识别人声片段，跳过纯静音和背景噪音，大幅提速并降低超长视频显存压力。",
     "qwenGpuOff": "全量定长切分：关闭 VAD 后将按最长语音时长（默认 25 秒）流式切片逐段识别，保留所有环境声段但耗时更长。",
-    "qwenGpuHint": "背景噪音或静音较多时建议开启，并配合下方 VAD 语音阈值与时长滑块微调；仅作用于当前任务。"
+    "qwenGpuHint": "背景噪音或静音较多时建议开启，并配合下方 VAD 语音阈值与时长滑块微调；仅作用于当前任务。",
+    "fasterWhisperOn": "更快更稳：faster-whisper 会通过内置 Silero VAD 仅在检测到的语音段内识别，自动跳过静音与背景噪音，显著减少重复或幻觉字幕。",
+    "fasterWhisperOff": "全量识别：关闭 VAD 后 faster-whisper 会对整段音频连续解码，尽量保留轻声词句，但静音/音乐处可能出现重复或幻觉字幕。"
   },
   "reduceRepetition": {
     "label": "减少重复 / 幻觉字幕",

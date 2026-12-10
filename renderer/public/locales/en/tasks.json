@@ -296,8 +296,9 @@
     "custom": {
       "title": "Manual tuning",
       "desc": "Manually tune context length, VAD, repetition reduction and other low-level parameters.",
+      "qwenGpuDesc": "Manually tune the streaming Silero VAD toggle, sensitivity threshold, and segment duration parameters.",
       "sectionTitle": "Manual parameters",
-      "sherpaNote": "For the current engine (FunASR / Qwen / FireRed / Parakeet), VAD is always on and there is no context-length / repetition concept. To fine-tune VAD sensitivity, use the Settings page."
+      "sherpaNote": "For the current engine (FunASR / Qwen / FireRed / Parakeet), VAD is always on and there is no context-length / repetition concept. Fine-tune this task's VAD parameters directly with the sliders below."
     },
     "compare": {
       "toggle": "See how the effects differ",
@@ -317,9 +318,11 @@
     "on": "Faster and steadier: the built-in whisper engine only transcribes inside detected speech, skipping silence/background noise and greatly reducing repeated or hallucinated lines there; lines are aligned token-by-token to the speech segments, so the timeline hugs the speech and stays stable.",
     "off": "Most complete text: the built-in whisper engine segments more finely with fuller punctuation (recommended for short/medium files and Chinese); stray lines over silence are curbed by an energy fallback; other engines such as faster-whisper may still produce repeated or hallucinated lines over silence/music.",
     "hint": "Turn off for the most complete text and finest segmentation; keep on for the steadiest timeline and fewest stray lines over silence. Applies only to this task.",
-    "qwenGpuOn": "Faster and steadier: Qwen3-ASR GPU uses streaming Silero VAD to transcribe only detected speech segments, skipping pure silence and background noise for faster processing and lower VRAM pressure on ultra-long videos.",
+    "qwenGpuOn": "Faster and steadier: PyTorch CUDA uses streaming Silero VAD to transcribe only detected speech segments, skipping pure silence and background noise for faster processing and lower VRAM pressure on ultra-long videos.",
     "qwenGpuOff": "Full-length fixed chunking: when VAD is off, audio is streamed in fixed windows up to max speech duration (25s by default), keeping all ambient segments at higher runtime cost.",
-    "qwenGpuHint": "Recommended when background noise or silence is heavy, alongside the VAD threshold and duration sliders below. Applies only to this task."
+    "qwenGpuHint": "Recommended when background noise or silence is heavy, alongside the VAD threshold and duration sliders below. Applies only to this task.",
+    "fasterWhisperOn": "Faster and steadier: faster-whisper uses its built-in Silero VAD to transcribe only detected speech segments, skipping silence and background noise to reduce repeated or hallucinated lines.",
+    "fasterWhisperOff": "Full-audio decoding: turning VAD off transcribes the entire audio continuously to preserve very quiet speech, though silence/music sections may produce repeated or hallucinated lines."
   },
   "reduceRepetition": {
     "label": "Reduce repetition / hallucinated lines",
