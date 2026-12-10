@@ -14,7 +14,8 @@ import {
 // v25：AI 翻译默认批次与并发调优；AI 断句复用服务商并发配置
 // v26：新增有道免费翻译 youdaoFree；autoFree 未自定义的旧默认回退链改为有道在前
 // v27：Gemini 默认模型 gemini-2.0-flash 已下线，仍使用旧默认值的配置改为 gemini-3.6-flash
-const CURRENT_PROVIDER_VERSION = 27;
+// v28：新增 Atlas Cloud（OpenAI 兼容）AI 翻译服务商
+const CURRENT_PROVIDER_VERSION = 28;
 
 export async function getAndInitializeProviders(): Promise<Provider[]> {
   try {
