@@ -2,6 +2,7 @@ import assert from 'assert';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import type { SubtitleSyncConfig } from '../../types/toolbox';
 import { executeSubtitleSync } from '../../main/helpers/toolbox/subtitleSync';
 
 const vtt = [
@@ -42,9 +43,129 @@ const ass = [
   '',
 ].join('\n');
 
+async function testVttInlineTimestamps(dir: string) {
+  const prefix = [
+    '\uFEFFWEBVTT',
+    '',
+    'NOTE leave <00:02.000> alone',
+    '',
+    'lyrics',
+  ].join('\r\n');
+  const literal = ' &lt;00:03.000&gt;</v>\r\n';
+  const makeVtt = (start: string, end: string, lyric: string) =>
+    `${prefix}\r\n${start} --> ${end} line:90%\r\n<v Singer>${lyric}${literal}`;
+  const input = makeVtt(
+    '00:01.000',
+    '00:04.000',
+    '甲\r\n<00:02.000>\r\n乙<00:00:03.000>丙',
+  );
+  const filePath = path.join(dir, 'inline.vtt');
+  await fs.writeFile(filePath, input);
+  const cases: Array<{
+    config: Omit<SubtitleSyncConfig, 'filePath' | 'outputPath'>;
+    expected: string;
+  }> = [
+    { config: { mode: 'offset', offsetMs: 0 }, expected: input },
+    {
+      config: { mode: 'offset', offsetMs: 5000 },
+      expected: makeVtt(
+        '00:06.000',
+        '00:09.000',
+        '甲\r\n<00:07.000>\r\n乙<00:00:08.000>丙',
+      ),
+    },
+    {
+      config: { mode: 'offset', offsetMs: -2000 },
+      expected: makeVtt('00:00.000', '00:02.000', '甲\r\n乙<00:00:01.000>丙'),
+    },
+    {
+      config: { mode: 'scale', scaleRatio: 2.5 },
+      expected: makeVtt(
+        '00:02.500',
+        '00:10.000',
+        '甲\r\n<00:05.000>\r\n乙<00:00:07.500>丙',
+      ),
+    },
+    {
+      config: { mode: 'scale', scaleRatio: 960 / 1001 },
+      expected: makeVtt(
+        '00:00.959',
+        '00:03.836',
+        '甲\r\n<00:01.918>\r\n乙<00:00:02.877>丙',
+      ),
+    },
+    {
+      config: {
+        mode: 'two-point',
+        p1SourceMs: 1000,
+        p1TargetMs: 2000,
+        p2SourceMs: 4000,
+        p2TargetMs: 8000,
+      },
+      expected: makeVtt(
+        '00:02.000',
+        '00:08.000',
+        '甲\r\n<00:04.000>\r\n乙<00:00:06.000>丙',
+      ),
+    },
+    {
+      config: { mode: 'offset', offsetMs: 3_600_000 },
+      expected: makeVtt(
+        '01:00:01.000',
+        '01:00:04.000',
+        '甲\r\n<01:00:02.000>\r\n乙<01:00:03.000>丙',
+      ),
+    },
+  ];
+
+  const outputs = await Promise.all(
+    cases.map(async ({ config, expected }, i) => {
+      const result = await executeSubtitleSync({
+        ...config,
+        filePath,
+        outputPath: path.join(dir, `inline-output-${i}.vtt`),
+      });
+      return { result, expected, config };
+    }),
+  );
+  for (const { result, expected, config } of outputs) {
+    assert.ok(result.success, result.error);
+    assert.equal(result.cuesCount, 1);
+    assert.equal(
+      await fs.readFile(result.outputPath, 'utf8'),
+      expected,
+      JSON.stringify(config),
+    );
+  }
+  assert.deepStrictEqual(await fs.readFile(filePath), Buffer.from(input));
+
+  const collisionPath = path.join(dir, 'collision.vtt');
+  await fs.writeFile(
+    collisionPath,
+    makeVtt(
+      '00:01.000',
+      '00:01.022',
+      'a<00:01.001>b<00:01.003>c<00:01.004>d<00:01.021>e',
+    ),
+  );
+  const collision = await executeSubtitleSync({
+    filePath: collisionPath,
+    mode: 'scale',
+    scaleRatio: 0.25,
+  });
+  assert.ok(collision.success, collision.error);
+  assert.equal(
+    await fs.readFile(collision.outputPath, 'utf8'),
+    makeVtt('00:00.250', '00:00.260', 'ab<00:00.251>cd<00:00.255>e'),
+    'rounding collisions and start-boundary tags keep the surrounding text',
+  );
+}
+
 async function runTests() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'smartsub-sync-format-'));
   try {
+    await testVttInlineTimestamps(dir);
+
     const cases = [
       {
         extension: 'vtt',
