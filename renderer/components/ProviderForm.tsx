@@ -107,6 +107,13 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     }
   > = {
     DeerAPI: { fallbackModels: ['gpt-3.5-turbo', 'gpt-4'] },
+    indexTranslate: {
+      fallbackModels: [
+        'Index-Translate-9B',
+        'Index-Translate-2B',
+        'Index-Translate-35B-A3B',
+      ],
+    },
     deepseek: {
       fallbackModels: ['deepseek-chat', 'deepseek-reasoner'],
     },
