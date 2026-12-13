@@ -12,6 +12,7 @@ import type { ActivityDetail } from '../../types/taskActivity';
 
 import fs from 'fs';
 import { atomicReplaceTextFile } from './atomicFile';
+import { createExtendedProvider } from './extendedProvider';
 import { logMessage, store } from './storeManager';
 import { formatSrtContent } from './fileUtils';
 import { parseSubtitleCues } from './subtitleFormats';
@@ -188,9 +189,8 @@ export async function runSubtitleRefineStage(
     sendDegradedDone(resolution.reason || 'refine provider unresolved');
     return;
   }
-  const provider = resolution.provider;
   logMessage(
-    `refine provider resolved: ${provider.name} (${
+    `refine provider resolved: ${resolution.provider.name} (${
       resolution.source === 'follow' ? '跟随翻译服务' : '显式指定'
     })`,
     'info',
@@ -219,6 +219,8 @@ export async function runSubtitleRefineStage(
     }
     activity?.update({ phase: 'preparing', sourceSaved: true });
     const inputCount = cues.length;
+    // 自定义参数独立保存；两遍共用与翻译一致的任务配置快照。
+    const provider = await createExtendedProvider(resolution.provider);
 
     const sidecar = readWordTimelineSidecar(file.wordTimelineFile);
     const words = sidecar?.words ?? null;
