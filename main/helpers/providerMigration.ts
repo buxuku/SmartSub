@@ -125,6 +125,35 @@ function withAiPerformanceDefaults(provider: any, template: any): any {
   };
 }
 
+/**
+ * 补齐缺失的内置服务商实例；已有同 type 实例（含用户自定义参数）原样保留。
+ * 传入 ids 时只补指定服务商，用于增量版本升级。
+ */
+export function addMissingBuiltinProviders(
+  providers: Provider[],
+  ids?: string[],
+): Provider[] {
+  const existingTypes = new Set(providers.map((provider) => provider.type));
+  const missingProviders = PROVIDER_TYPES.filter(
+    (type) =>
+      type.isBuiltin &&
+      (!ids || ids.includes(type.id)) &&
+      !existingTypes.has(type.id),
+  ).map((type) => ({
+    id: type.id,
+    name: type.name,
+    type: type.id,
+    isAi: type.isAi || false,
+    ...Object.fromEntries(
+      type.fields
+        .filter((field) => field.defaultValue !== undefined)
+        .map((field) => [field.key, field.defaultValue]),
+    ),
+  }));
+
+  return [...providers, ...missingProviders] as Provider[];
+}
+
 /** 将旧服务配置升级为按 `type` 识别的独立实例，并保留同类型重复实例。 */
 export function migrateProviders(oldProviders: any[]): Provider[] {
   const knownBuiltinTypeIds = new Set(
@@ -213,26 +242,12 @@ export function migrateProviders(oldProviders: any[]): Provider[] {
       enableThinking: provider.enableThinking === true,
     }));
 
-  const existingTypes = new Set(
-    builtinProviders.map((provider) => provider.type),
+  const builtinWithMissing = addMissingBuiltinProviders(
+    builtinProviders as Provider[],
   );
-  const missingProviders = PROVIDER_TYPES.filter(
-    (type) => type.isBuiltin && !existingTypes.has(type.id),
-  ).map((type) => ({
-    id: type.id,
-    name: type.name,
-    type: type.id,
-    isAi: type.isAi || false,
-    ...Object.fromEntries(
-      type.fields
-        .filter((field) => field.defaultValue !== undefined)
-        .map((field) => [field.key, field.defaultValue]),
-    ),
-  }));
 
   return normalizeFallbackProviderIds([
-    ...builtinProviders,
-    ...missingProviders,
+    ...builtinWithMissing,
     ...customProviders,
   ] as Provider[]);
 }

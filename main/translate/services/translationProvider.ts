@@ -56,6 +56,7 @@ export const TRANSLATOR_MAP = {
   deeplx: deeplxTranslator,
   azure: azureTranslator,
   ollama: ollamaTranslator,
+  indexTranslate: openaiTranslator,
   azureopenai: azureOpenaiTranslator,
   openai: openaiTranslator,
   deepseek: openaiTranslator,

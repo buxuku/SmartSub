@@ -3,6 +3,7 @@ import { store } from './store';
 import { logMessage } from './logger';
 import { assertProviderList } from '../../types/providerPersistence';
 import {
+  addMissingBuiltinProviders,
   migrateProviders,
   normalizeFallbackProviderIds,
 } from './providerMigration';
@@ -14,7 +15,10 @@ import {
 // v25：AI 翻译默认批次与并发调优；AI 断句复用服务商并发配置
 // v26：新增有道免费翻译 youdaoFree；autoFree 未自定义的旧默认回退链改为有道在前
 // v27：Gemini 默认模型 gemini-2.0-flash 已下线，仍使用旧默认值的配置改为 gemini-3.6-flash
-const CURRENT_PROVIDER_VERSION = 27;
+// v28：新增 Index-Translate 本地翻译服务商（llama.cpp OpenAI 兼容端点）
+const CURRENT_PROVIDER_VERSION = 28;
+// v27 → v28 只补新增预设，不重跑早期版本的历史迁移
+const PREVIOUS_PROVIDER_VERSION = 27;
 
 export async function getAndInitializeProviders(): Promise<Provider[]> {
   try {
@@ -36,7 +40,18 @@ export async function getAndInitializeProviders(): Promise<Provider[]> {
       return normalizedProviders;
     }
 
-    // 需要迁移的情况
+    // v27 → v28：只补入新增的 Index-Translate 预设，保留用户已有配置
+    if (savedVersion === PREVIOUS_PROVIDER_VERSION) {
+      logMessage('Migrating providers to v28', 'info');
+      const upgradedProviders = normalizeFallbackProviderIds(
+        addMissingBuiltinProviders(savedProviders, ['indexTranslate']),
+      );
+      store.set('translationProviders', upgradedProviders);
+      store.set('providerVersion', CURRENT_PROVIDER_VERSION);
+      return upgradedProviders;
+    }
+
+    // 更早版本仍走完整历史迁移
     logMessage('Migrating providers', 'info');
     const migratedProviders = migrateProviders(savedProviders);
     store.set('translationProviders', migratedProviders);
