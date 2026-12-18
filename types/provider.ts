@@ -832,6 +832,7 @@ export const PROVIDER_TYPES: ProviderType[] = [
     isAi: true,
     group: 'ai',
     icon: '🌐',
+    iconImg: '/images/providers/index-translate.svg',
     fields: [
       {
         key: 'apiUrl',

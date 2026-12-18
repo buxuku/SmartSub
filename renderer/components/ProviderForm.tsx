@@ -98,6 +98,8 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
   const parameterCloseGuard = useRef<(() => Promise<boolean>) | null>(null);
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const didAutoFocus = useRef(false);
+  // 同一服务商切换实例或端点时，旧请求不得覆盖当前模型列表
+  const openaiCompatRequestSeq = useRef<Record<string, number>>({});
 
   const OPENAI_COMPAT_PROVIDERS: Record<
     string,
@@ -179,19 +181,26 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     const config = OPENAI_COMPAT_PROVIDERS[providerType];
     if (!config) return;
 
+    const requestId = (openaiCompatRequestSeq.current[providerType] || 0) + 1;
+    openaiCompatRequestSeq.current[providerType] = requestId;
+    const isCurrentRequest = () =>
+      openaiCompatRequestSeq.current[providerType] === requestId;
+    // 新请求发出时立即清空旧列表，避免等待期间展示上一个端点的模型
+    setOpenaiCompatModels((prev) => ({ ...prev, [providerType]: [] }));
+
     try {
       const baseUrl = apiUrl.replace(/\/+$/, '');
       const response = await axios.get(`${baseUrl}/models`, {
         headers: { Authorization: `Bearer ${apiKey}` },
         ...(config.params && { params: config.params }),
       });
-      if (response.data?.data) {
+      if (isCurrentRequest() && response.data?.data) {
         const models = response.data.data.map((model) => model.id);
         setOpenaiCompatModels((prev) => ({ ...prev, [providerType]: models }));
       }
     } catch (error) {
       console.error(`Failed to fetch ${providerType} models:`, error);
-      if (config.fallbackModels) {
+      if (isCurrentRequest() && config.fallbackModels) {
         setOpenaiCompatModels((prev) => ({
           ...prev,
           [providerType]: config.fallbackModels!,
@@ -223,7 +232,7 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     ) {
       fetchOpenAICompatModels(values.type, values.apiUrl, values.apiKey);
     }
-  }, [fields, values.type, values.apiUrl]);
+  }, [fields, providerId, values.type, values.apiUrl]);
 
   const SearchableSelect = ({
     value,
