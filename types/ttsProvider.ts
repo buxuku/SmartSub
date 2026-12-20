@@ -448,7 +448,7 @@ export const TTS_PROVIDER_TYPES: TtsProviderType[] = [
       },
       {
         // voice_id 清单：预填官方 premade 通用款（Sarah/George/Adam/Daniel/
-        // Charlotte，2026-07 实测免费账号 API 可用；Rachel/Aria 已转 library
+        // Jessica，2026-07 实测免费账号 API 可用；Rachel/Aria 已转 library
         // 音色、免费层 402）。自有/克隆音色到 dashboard ▸ Voices 复制 id 追加。
         key: 'voices',
         label: 'ttsVoices',
@@ -666,7 +666,7 @@ export const ELEVENLABS_PREMADE_VOICE_LABELS: Record<string, string> = {
   JBFqnCBsd6RMkjVDRZzb: 'George',
   pNInz6obpgDQGcFmaJgB: 'Adam',
   onwK4e9ZLuTAKqWW03F9: 'Daniel',
-  cgSgspJ2msm6clMCkdW9: 'Charlotte',
+  cgSgspJ2msm6clMCkdW9: 'Jessica',
 };
 
 /**

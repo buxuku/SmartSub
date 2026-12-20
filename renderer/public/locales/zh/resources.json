@@ -491,7 +491,7 @@
   "ttsVoicesAzureTips": "微软 Neural 音色名（如 zh-CN-XiaoxiaoNeural），与 Edge 同一命名体系；完整清单见 Azure 语音库文档",
   "ttsElevenKeyTips": "ElevenLabs dashboard ▸ API Keys 中的 xi-api-key；免费层每月 1 万字符，中文按字节膨胀计费（约 3 字符/字）；国内需网络代理直连",
   "ttsElevenModelTips": "合成模型 id，如 eleven_multilingual_v2（多语推荐）/ eleven_flash_v2_5（低延迟低价）",
-  "ttsVoicesElevenTips": "voice_id 清单（逗号分隔），默认预填免费可用的官方音色（依次 Sarah / George / Adam / Daniel / Charlotte）；自有/克隆音色到 dashboard ▸ Voices 复制 id 追加。注意：Voice Library 里「添加」的社区音色免费账号经 API 调用会报 402",
+  "ttsVoicesElevenTips": "voice_id 清单（逗号分隔），默认预填免费可用的官方音色（依次 Sarah / George / Adam / Daniel / Jessica）；自有/克隆音色到 dashboard ▸ Voices 复制 id 追加。注意：Voice Library 里「添加」的社区音色免费账号经 API 调用会报 402",
   "ttsElevenApiUrlTips": "可选：API Base URL，留空使用官方端点 https://api.elevenlabs.io/v1",
   "ttsVolcResource": "资源版本",
   "ttsVolcAppId": "复刻 APP ID（可选）",
