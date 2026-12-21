@@ -98,6 +98,8 @@
   "azureOpenAiApiKeyTips": "Azure OpenAI API Key，在对应资源的「密钥与终结点」页面获取。",
   "geminiApiUrlTips": "Gemini OpenAI 兼容端点，默认为 Google 官方地址，一般无需修改。",
   "geminiApiKeyTips": "Gemini API Key，可在 <a href='https://aistudio.google.com/apikey' style='color: blue'>Google AI Studio</a> 免费创建。",
+  "openrouterApiUrlTips": "OpenRouter API 基础地址。字幕文本会发送给 OpenRouter 和所选模型的服务商，使用时可能产生费用。",
+  "openrouterApiKeyTips": "在 <a href='https://openrouter.ai/settings/keys' style='color: blue'>OpenRouter API Keys 页面</a> 创建密钥。请填写完整模型 ID，例如 openai/gpt-4.1-mini。",
   "siliconflowApiUrlTips": "SiliconFlow API 地址，默认为 https://api.siliconflow.cn/v1。注册请前往 <a href='https://cloud.siliconflow.cn/' style='color: blue'>SiliconFlow 云平台</a>。",
   "siliconflowApiKeyTips": "SiliconFlow API Key，可在 <a href='https://cloud.siliconflow.cn/account/ak' style='color: blue'>API 密钥管理</a> 创建。",
   "qwenApiUrlTips": "通义千问 OpenAI 兼容端点，默认为 DashScope 地址，一般无需修改。",

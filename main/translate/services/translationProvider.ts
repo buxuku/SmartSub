@@ -58,6 +58,7 @@ export const TRANSLATOR_MAP = {
   ollama: ollamaTranslator,
   azureopenai: azureOpenaiTranslator,
   openai: openaiTranslator,
+  openrouter: openaiTranslator,
   deepseek: openaiTranslator,
   DeerAPI: openaiTranslator,
   aliyun: aliyunTranslator,

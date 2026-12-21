@@ -746,10 +746,23 @@ const ProvidersTab: React.FC = () => {
     displayName.toLowerCase().includes(trimmedQuery) ||
     (rawName ?? '').toLowerCase().includes(trimmedQuery);
 
+  const primaryBuiltinId = (typeId: string) =>
+    providers.find(
+      (provider) => provider.id === typeId && provider.type === typeId,
+    )?.id ??
+    providers.find(
+      (provider) =>
+        provider.type === typeId &&
+        !isFallbackProviderInstance(providers, provider.id),
+    )?.id ??
+    typeId;
+
   const currentProvider = getCurrentProvider();
   const isCustomSelected = currentProvider?.type === 'openai';
   const isAdditionalInstance = Boolean(
-    currentProvider && currentProvider.id !== currentProvider.type,
+    currentProvider &&
+      currentProvider.id !== currentProvider.type &&
+      currentProvider.id !== primaryBuiltinId(currentProvider.type),
   );
   const canRenameSelected = isCustomSelected || isAdditionalInstance;
   const supportsFallback = Boolean(
@@ -760,7 +773,10 @@ const ProvidersTab: React.FC = () => {
   );
 
   const additionalBuiltinProviders = providers.filter((provider) => {
-    if (provider.type === 'openai' || provider.id === provider.type)
+    if (
+      provider.type === 'openai' ||
+      provider.id === primaryBuiltinId(provider.type)
+    )
       return false;
     return PROVIDER_TYPES.some(
       (type) => type.isBuiltin && type.id === provider.type,
@@ -786,8 +802,8 @@ const ProvidersTab: React.FC = () => {
         pt.isBuiltin &&
         (pt.group ?? 'mt') === section.key &&
         matchesQuery(typeDisplayName(pt), pt.name) &&
-        (!showConfiguredOnly || isConfiguredById(pt.id)),
-    ),
+        (!showConfiguredOnly || isConfiguredById(primaryBuiltinId(pt.id))),
+    ).map((pt) => ({ type: pt, providerId: primaryBuiltinId(pt.id) })),
   }));
 
   const customProviders = providers.filter((p) => p.type === 'openai');
@@ -802,12 +818,12 @@ const ProvidersTab: React.FC = () => {
     const items = PROVIDER_TYPES.filter(
       (pt) => pt.isBuiltin && (pt.group ?? 'mt') === key,
     );
+    const itemIds = items.map((pt) => primaryBuiltinId(pt.id));
     return {
       key,
-      configured: items.filter((pt) => isConfiguredById(pt.id)).length,
+      configured: itemIds.filter((id) => isConfiguredById(id)).length,
       total: items.length,
-      firstId:
-        items.find((pt) => isConfiguredById(pt.id))?.id ?? items[0]?.id ?? null,
+      firstId: itemIds.find((id) => isConfiguredById(id)) ?? itemIds[0] ?? null,
     };
   });
 
@@ -1076,13 +1092,13 @@ const ProvidersTab: React.FC = () => {
                         />
                       </CollapsibleTrigger>
                       <CollapsibleContent className="space-y-0.5">
-                        {section.items.map((type) => (
+                        {section.items.map(({ type, providerId }) => (
                           <button
                             key={type.id}
-                            onClick={() => selectProvider(type.id)}
+                            onClick={() => selectProvider(providerId)}
                             className={cn(
                               'relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors',
-                              selectedProvider === type.id
+                              selectedProvider === providerId
                                 ? 'bg-primary/10 font-medium text-primary before:absolute before:inset-y-1.5 before:-left-1.5 before:w-[3px] before:rounded-r-full before:bg-primary'
                                 : 'hover:bg-accent',
                             )}
@@ -1097,7 +1113,7 @@ const ProvidersTab: React.FC = () => {
                             >
                               {typeDisplayName(type)}
                             </span>
-                            {isConfiguredById(type.id) && (
+                            {isConfiguredById(providerId) && (
                               <Badge
                                 variant="outline"
                                 className="ml-auto flex-shrink-0 border-success/40 px-1.5 py-0 text-[10px] text-success"

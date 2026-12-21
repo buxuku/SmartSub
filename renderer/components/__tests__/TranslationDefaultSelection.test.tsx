@@ -55,3 +55,45 @@ test('viewing a service leaves defaults unchanged until the explicit action succ
     await screen.findByRole('button', { name: 'currentDefault' }),
   ).toBeDisabled();
 });
+
+test('collision-allocated OpenRouter preset remains selectable and configurable', async () => {
+  localStorage.clear();
+  const invoke = jest.fn(async (channel: string) => {
+    if (channel === 'getTranslationProviders')
+      return [
+        {
+          id: 'openrouter',
+          type: 'openai',
+          name: 'Legacy Custom',
+          isAi: true,
+          apiUrl: 'https://example.test/v1',
+          apiKey: 'custom-key',
+          modelName: 'custom-model',
+        },
+        {
+          id: 'openrouter_1',
+          type: 'openrouter',
+          name: 'OpenRouter',
+          isAi: true,
+          apiUrl: 'https://openrouter.ai/api/v1',
+          apiKey: 'or-key',
+          modelName: 'openai/gpt-4.1-mini',
+        },
+      ];
+    if (channel === 'getUserConfig') return { translateProvider: 'googleFree' };
+    return { success: true };
+  });
+  window.ipc = { invoke } as any;
+  render(<ProvidersTab />);
+  fireEvent.click(await screen.findByRole('button', { name: /OpenRouter/ }));
+  const setDefault = await screen.findByRole('button', {
+    name: 'setAsDefault',
+  });
+  fireEvent.click(setDefault);
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith(
+      'setDefaultTranslationProvider',
+      'openrouter_1',
+    ),
+  );
+});

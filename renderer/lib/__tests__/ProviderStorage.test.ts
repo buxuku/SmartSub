@@ -8,6 +8,7 @@ import {
 } from '../../../main/helpers/ttsProviderManager';
 import { getAndInitializeProviders } from '../../../main/helpers/providerManager';
 import { store } from '../../../main/helpers/store';
+import { isFallbackProviderInstance } from '../providerUtils';
 
 jest.mock('../../../main/helpers/store', () => ({
   store: { get: jest.fn(), set: jest.fn() },
@@ -57,4 +58,79 @@ test('translation initialization and migration surface real write failures', asy
       : 1,
   );
   await expect(getAndInitializeProviders()).rejects.toThrow('EACCES');
+});
+
+test.each([27, 28])(
+  'OpenRouter reconciliation preserves saved settings and restores missing presets for version %i',
+  async (version) => {
+    const existing = {
+      id: 'custom',
+      type: 'openai',
+      name: 'Custom',
+      apiKey: 'secret',
+      apiUrl: 'https://example.test/v1',
+      modelName: 'example',
+      batchSize: 10,
+      batchConcurrency: 1,
+    };
+    (store.get as jest.Mock).mockImplementation((key) =>
+      key === 'translationProviders' ? [existing] : version,
+    );
+    const result = await getAndInitializeProviders();
+    expect(result[0]).toEqual(existing);
+    expect(
+      result.find((provider) => provider.id === 'openrouter'),
+    ).toMatchObject({
+      type: 'openrouter',
+      apiUrl: 'https://openrouter.ai/api/v1',
+    });
+    expect(store.set).toHaveBeenCalledWith('translationProviders', result);
+  },
+);
+
+test.each([1, 27, 28])(
+  'OpenRouter ID collisions preserve custom providers and allocate a selectable preset for version %i',
+  async (version) => {
+    const existing = {
+      id: 'openrouter',
+      type: 'openai',
+      name: 'My custom endpoint',
+      apiKey: 'secret',
+      apiUrl: 'https://example.test/v1',
+      modelName: 'example',
+    };
+    (store.get as jest.Mock).mockImplementation((key) =>
+      key === 'translationProviders' ? [existing] : version,
+    );
+    const result = await getAndInitializeProviders();
+    expect(
+      result.filter((provider) => provider.id === 'openrouter'),
+    ).toHaveLength(1);
+    expect(
+      result.find((provider) => provider.id === 'openrouter'),
+    ).toMatchObject(existing);
+    const preset = result.find((provider) => provider.type === 'openrouter');
+    expect(preset).toMatchObject({
+      id: 'openrouter_1',
+      type: 'openrouter',
+      apiUrl: 'https://openrouter.ai/api/v1',
+    });
+    expect(isFallbackProviderInstance(result, preset!.id)).toBe(false);
+    expect(new Set(result.map((provider) => provider.id)).size).toBe(
+      result.length,
+    );
+  },
+);
+
+test('migration ignores discarded unknown-type records when adding missing presets', async () => {
+  (store.get as jest.Mock).mockImplementation((key) =>
+    key === 'translationProviders'
+      ? [{ id: 'Gemini', type: 'unknown', name: 'Discarded' }]
+      : 1,
+  );
+  const result = await getAndInitializeProviders();
+  expect(result.find((provider) => provider.id === 'Gemini')).toMatchObject({
+    id: 'Gemini',
+    type: 'Gemini',
+  });
 });

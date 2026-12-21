@@ -216,19 +216,29 @@ export function migrateProviders(oldProviders: any[]): Provider[] {
   const existingTypes = new Set(
     builtinProviders.map((provider) => provider.type),
   );
+  const existingIds = new Set(
+    [...builtinProviders, ...customProviders].map((provider) => provider.id),
+  );
   const missingProviders = PROVIDER_TYPES.filter(
     (type) => type.isBuiltin && !existingTypes.has(type.id),
-  ).map((type) => ({
-    id: type.id,
-    name: type.name,
-    type: type.id,
-    isAi: type.isAi || false,
-    ...Object.fromEntries(
-      type.fields
-        .filter((field) => field.defaultValue !== undefined)
-        .map((field) => [field.key, field.defaultValue]),
-    ),
-  }));
+  ).map((type) => {
+    let id = type.id;
+    for (let suffix = 1; existingIds.has(id); suffix++) {
+      id = `${type.id}_${suffix}`;
+    }
+    existingIds.add(id);
+    return {
+      id,
+      name: type.name,
+      type: type.id,
+      isAi: type.isAi || false,
+      ...Object.fromEntries(
+        type.fields
+          .filter((field) => field.defaultValue !== undefined)
+          .map((field) => [field.key, field.defaultValue]),
+      ),
+    };
+  });
 
   return normalizeFallbackProviderIds([
     ...builtinProviders,
