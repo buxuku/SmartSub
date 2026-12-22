@@ -257,6 +257,30 @@ function assertCue(cue: SubtitleCue): void {
     throw new Error('Invalid subtitle time range');
 }
 
+const VTT_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  nbsp: '\u00a0',
+  lrm: '\u200e',
+  rlm: '\u200f',
+};
+
+function decodeVttText(text: string): string {
+  return text.replace(
+    /&(amp|lt|gt|nbsp|lrm|rlm);/g,
+    (_, name: string) => VTT_ENTITIES[name],
+  );
+}
+
+// 保留标签（<i>、<v Name>、时间戳等）和已有的字符引用，只转义其余特殊字符
+function escapeVttText(text: string): string {
+  return text
+    .replace(/&(?!(?:amp|lt|gt|nbsp|lrm|rlm|#\d+|#x[\da-fA-F]+);)/g, '&amp;')
+    .replace(/<(?!(?:\/?[a-zA-Z][^<>]*|\d+:[\d:.]+)>)/g, '&lt;')
+    .replace(/-->/g, '--&gt;');
+}
+
 /** 解析 SRT / VTT（两者块结构一致，时间分隔符不同，统一处理）。 */
 function parseSrtVtt(
   content: string,
@@ -311,7 +335,9 @@ function parseSrtVtt(
     )
       throw new Error('Missing blank line between subtitle cues');
     if (!strict && textLines.length === 0) continue;
-    const cue = { startMs, endMs, text: textLines.join('\n') };
+    const rawText = textLines.join('\n');
+    const cueText = format === 'vtt' ? decodeVttText(rawText) : rawText;
+    const cue = { startMs, endMs, text: cueText };
     if (strict) assertCue(cue);
     cues.push(cue);
   }
@@ -539,7 +565,7 @@ export function serializeCue(
   const text = (cue.text || '').trim();
   switch (format) {
     case 'vtt':
-      return `${formatVttTime(cue.startMs)} --> ${formatVttTime(cue.endMs)}\n${text}\n\n`;
+      return `${formatVttTime(cue.startMs)} --> ${formatVttTime(cue.endMs)}\n${escapeVttText(text)}\n\n`;
     case 'ass':
       return `Dialogue: 0,${formatAssTime(cue.startMs)},${formatAssTime(
         cue.endMs,
