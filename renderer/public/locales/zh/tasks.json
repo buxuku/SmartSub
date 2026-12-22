@@ -52,6 +52,7 @@
   "wizard": {
     "filesTitle": "第一步 · 放入文件",
     "importFiles": "导入文件",
+    "importFolder": "导入文件夹",
     "dropHint": "把视频、字幕或参考文稿拖到这里，也可以点右上角按钮选择",
     "detectedMedia": "已识别 {{count}} 个视频/音频",
     "detectedSubtitle": "已识别 {{count}} 个字幕文件",
@@ -542,6 +543,7 @@
     "step3Desc": "点击右下角开始按钮，批量处理并实时查看进度"
   },
   "import": "导入",
+  "importFolder": "导入文件夹",
   "clearList": "清空列表",
   "taskCount": "{{count}} 个任务",
   "view": {

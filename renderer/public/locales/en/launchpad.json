@@ -8,6 +8,7 @@
     "entryTitle": "Drop into the launchpad to start",
     "entryDesc": "Video, audio, subtitles, scripts. Drop anywhere in the launchpad content area.",
     "selectFiles": "Choose files",
+    "selectFolder": "Choose folder",
     "title": "Release to import files",
     "desc": "Files will be saved as a draft. Choose a workflow next.",
     "recipeTitle": "Release to import into \"{{name}}\"",

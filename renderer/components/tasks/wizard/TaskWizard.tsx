@@ -23,6 +23,7 @@ import {
   Clapperboard,
   FileText,
   Film,
+  FolderOpen,
   Import,
   Info,
   Languages,
@@ -457,6 +458,14 @@ export default function TaskWizard() {
     window?.ipc?.send('openDialog', {
       dialogType: 'openDialog',
       fileType: 'any',
+    });
+  };
+
+  const handleImportFolder = () => {
+    window?.ipc?.send('openDialog', {
+      dialogType: 'openDialog',
+      fileType: 'any',
+      directory: true,
     });
   };
 
@@ -1777,10 +1786,16 @@ export default function TaskWizard() {
               : undefined
           }
           actions={
-            <Button variant="outline" size="sm" onClick={handleImport}>
-              <Import className="h-3.5 w-3.5" />
-              {t('wizard.importFiles')}
-            </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button variant="outline" size="sm" onClick={handleImport}>
+                <Import className="h-3.5 w-3.5" />
+                {t('wizard.importFiles')}
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleImportFolder}>
+                <FolderOpen className="h-3.5 w-3.5" />
+                {t('wizard.importFolder')}
+              </Button>
+            </div>
           }
         />
         <div

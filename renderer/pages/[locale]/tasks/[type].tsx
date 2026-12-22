@@ -16,6 +16,7 @@ import {
   Check,
   Diamond,
   Edit2,
+  FolderOpen,
   Import,
   LayoutGrid,
   List,
@@ -1111,6 +1112,21 @@ export default function TaskPage() {
     window?.ipc?.send('openDialog', { dialogType: 'openDialog', fileType });
   }, [typeDef, configLocked]);
 
+  const handleImportFolder = useCallback(() => {
+    if (configLocked) return;
+    const fileType =
+      typeDef?.accepts === 'subtitle'
+        ? 'srt'
+        : typeDef?.needsModel
+          ? 'media-and-manuscript'
+          : 'media';
+    window?.ipc?.send('openDialog', {
+      dialogType: 'openDialog',
+      fileType,
+      directory: true,
+    });
+  }, [typeDef, configLocked]);
+
   // Cmd/Ctrl+O 导入文件（任务页范围）
   useHotkeys([
     { combo: 'mod+o', allowInInput: true, handler: () => handleImport() },
@@ -1738,6 +1754,17 @@ export default function TaskPage() {
             <Import className="h-3.5 w-3.5" />
             {t('import')}
           </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            aria-label={t('importFolder')}
+            title={t('importFolder')}
+            onClick={handleImportFolder}
+            disabled={configLocked}
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+          </Button>
           <div className="flex items-center rounded-md border p-0.5">
             <Button
               variant={viewMode === 'list' ? 'secondary' : 'ghost'}
@@ -1955,6 +1982,7 @@ export default function TaskPage() {
               onInspectDubbing={handleInspectDubbing}
               onAssignManuscript={handleAssignManuscript}
               onImport={handleImport}
+              onImportFolder={handleImportFolder}
             />
           ) : (
             <TaskRowList
@@ -1974,6 +2002,7 @@ export default function TaskPage() {
               onInspectDubbing={handleInspectDubbing}
               onAssignManuscript={handleAssignManuscript}
               onImport={handleImport}
+              onImportFolder={handleImportFolder}
             />
           )}
         </ScrollArea>

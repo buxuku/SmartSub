@@ -77,6 +77,7 @@ interface TaskRowListProps {
     manuscriptName?: string,
   ) => void;
   onImport?: () => void;
+  onImportFolder?: () => void;
   scrollElementRef?: React.RefObject<HTMLDivElement>;
 }
 
@@ -298,6 +299,7 @@ const TaskRowList: React.FC<TaskRowListProps> = ({
   onInspectDubbing,
   onAssignManuscript,
   onImport,
+  onImportFolder,
   scrollElementRef,
 }) => {
   const { t } = useTranslation('tasks');
@@ -371,6 +373,24 @@ const TaskRowList: React.FC<TaskRowListProps> = ({
     window?.ipc?.send('openDialog', { dialogType: 'openDialog', fileType });
   };
 
+  const handleImportFolder = () => {
+    if (onImportFolder) {
+      onImportFolder();
+      return;
+    }
+    const fileType =
+      typeDef.accepts === 'subtitle'
+        ? 'srt'
+        : typeDef.needsModel
+          ? 'media-and-manuscript'
+          : 'media';
+    window?.ipc?.send('openDialog', {
+      dialogType: 'openDialog',
+      fileType,
+      directory: true,
+    });
+  };
+
   const handleOpenFolder = (file: any) => {
     const filePath = getRevealPath(file);
     if (filePath) {
@@ -421,15 +441,27 @@ const TaskRowList: React.FC<TaskRowListProps> = ({
                   </span>
                 </div>
               )}
-              <Button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleImport();
-                }}
-              >
-                <FileUp className="h-4 w-4" />
-                {t('import')}
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleImport();
+                  }}
+                >
+                  <FileUp className="h-4 w-4" />
+                  {t('import')}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleImportFolder();
+                  }}
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  {t('importFolder')}
+                </Button>
+              </div>
             </div>
           }
           dropHint={
