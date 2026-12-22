@@ -14,7 +14,9 @@ import {
 import path from 'path';
 import { decodeBufferToString, encodeStringToBuffer } from './encodingDetector';
 import {
+  detectSubtitleFormatByExtension,
   detectSubtitleFormatFromContent,
+  getFormatExtension,
   parseSubtitleCues,
   serializeSubtitleCues,
   type SubtitleCue,
@@ -106,19 +108,27 @@ export async function mergeBilingualSubtitles(
       };
     });
 
-    const dir = outputPath
-      ? path.dirname(outputPath)
-      : path.dirname(primaryPath);
-    const ext = path.extname(primaryPath) || '.srt';
-    const baseName = path.basename(primaryPath, ext);
+    const dir = toolboxOutputDirectory(
+      outputPath ? path.dirname(outputPath) : undefined,
+      primaryPath,
+    );
+    const rawExt = path.extname(primaryPath);
+    const baseName = rawExt
+      ? path.basename(primaryPath, rawExt)
+      : path.basename(primaryPath);
+    const explicitFormat = outputPath
+      ? detectSubtitleFormatByExtension(outputPath)
+      : null;
+    const format: SubtitleFormat = explicitFormat || pFormat;
+    const primaryExtFormat = detectSubtitleFormatByExtension(primaryPath);
+    const defaultExt =
+      rawExt && primaryExtFormat && primaryExtFormat !== 'txt'
+        ? rawExt
+        : getFormatExtension(format);
 
     const desiredOutput =
-      outputPath || path.join(dir, `${baseName}_bilingual${ext}`);
-    const format = detectSubtitleFormatFromContent(desiredOutput, '');
-    const outContent = serializeSubtitleCues(
-      mergedCues,
-      format as SubtitleFormat,
-    );
+      outputPath || path.join(dir, `${baseName}_bilingual${defaultExt}`);
+    const outContent = serializeSubtitleCues(mergedCues, format);
 
     const encoded = encodeStringToBuffer(outContent, 'utf-8');
     const targetOutput = reserveToolboxOutput(desiredOutput);
@@ -183,8 +193,15 @@ export async function splitBilingualSubtitles(
     }
 
     const dir = toolboxOutputDirectory(outputDir, filePath);
-    const ext = path.extname(filePath) || '.srt';
-    const baseName = path.basename(filePath, ext);
+    const rawExt = path.extname(filePath);
+    const baseName = rawExt
+      ? path.basename(filePath, rawExt)
+      : path.basename(filePath);
+    const sourceExtFormat = detectSubtitleFormatByExtension(filePath);
+    const ext =
+      rawExt && sourceExtFormat && sourceExtFormat !== 'txt'
+        ? rawExt
+        : getFormatExtension(format as SubtitleFormat);
 
     const content1 = encodeStringToBuffer(
       serializeSubtitleCues(part1Cues, format as SubtitleFormat),
