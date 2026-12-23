@@ -12,6 +12,7 @@ export function cn(...inputs: ClassValue[]) {
 export interface ModelInfo {
   name: string;
   size: string;
+  releasedAt?: string;
   needsCoreML: boolean;
   isQuantized?: boolean;
   isEnglishOnly?: boolean;
@@ -32,28 +33,32 @@ export const modelCategories: ModelCategory[] = [
     quality: 2,
     minRAM: 2,
     models: [
-      { name: 'tiny', size: '75 MB', needsCoreML: true },
+      { name: 'tiny', size: '75 MB', releasedAt: '2022-09', needsCoreML: true },
       {
         name: 'tiny-q5_1',
         size: '32.2 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'tiny-q8_0',
         size: '43.5 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'tiny.en',
         size: '77.7 MB',
+        releasedAt: '2022-09',
         needsCoreML: true,
         isEnglishOnly: true,
       },
       {
         name: 'tiny.en-q5_1',
         size: '32.2 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
         isEnglishOnly: true,
@@ -61,6 +66,7 @@ export const modelCategories: ModelCategory[] = [
       {
         name: 'tiny.en-q8_0',
         size: '43.6 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
         isEnglishOnly: true,
@@ -73,28 +79,32 @@ export const modelCategories: ModelCategory[] = [
     quality: 3,
     minRAM: 4,
     models: [
-      { name: 'base', size: '148 MB', needsCoreML: true },
+      { name: 'base', size: '148 MB', releasedAt: '2022-09', needsCoreML: true },
       {
         name: 'base-q5_1',
         size: '59.7 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'base-q8_0',
         size: '81.8 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'base.en',
         size: '148 MB',
+        releasedAt: '2022-09',
         needsCoreML: true,
         isEnglishOnly: true,
       },
       {
         name: 'base.en-q5_1',
         size: '59.7 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
         isEnglishOnly: true,
@@ -102,6 +112,7 @@ export const modelCategories: ModelCategory[] = [
       {
         name: 'base.en-q8_0',
         size: '81.8 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
         isEnglishOnly: true,
@@ -114,28 +125,32 @@ export const modelCategories: ModelCategory[] = [
     quality: 4,
     minRAM: 6,
     models: [
-      { name: 'small', size: '488 MB', needsCoreML: true },
+      { name: 'small', size: '488 MB', releasedAt: '2022-09', needsCoreML: true },
       {
         name: 'small-q5_1',
         size: '190 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'small-q8_0',
         size: '264 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'small.en',
         size: '488 MB',
+        releasedAt: '2022-09',
         needsCoreML: true,
         isEnglishOnly: true,
       },
       {
         name: 'small.en-q5_1',
         size: '190 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
         isEnglishOnly: true,
@@ -143,6 +158,7 @@ export const modelCategories: ModelCategory[] = [
       {
         name: 'small.en-q8_0',
         size: '264 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
         isEnglishOnly: true,
@@ -155,28 +171,32 @@ export const modelCategories: ModelCategory[] = [
     quality: 5,
     minRAM: 10,
     models: [
-      { name: 'medium', size: '1.53 GB', needsCoreML: true },
+      { name: 'medium', size: '1.53 GB', releasedAt: '2022-09', needsCoreML: true },
       {
         name: 'medium-q5_0',
         size: '539 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'medium-q8_0',
         size: '823 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'medium.en',
         size: '1.53 GB',
+        releasedAt: '2022-09',
         needsCoreML: true,
         isEnglishOnly: true,
       },
       {
         name: 'medium.en-q5_0',
         size: '539 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
         isEnglishOnly: true,
@@ -184,6 +204,7 @@ export const modelCategories: ModelCategory[] = [
       {
         name: 'medium.en-q8_0',
         size: '823 MB',
+        releasedAt: '2022-09',
         needsCoreML: false,
         isQuantized: true,
         isEnglishOnly: true,
@@ -196,16 +217,23 @@ export const modelCategories: ModelCategory[] = [
     quality: 5,
     minRAM: 10,
     models: [
-      { name: 'large-v3-turbo', size: '1.62 GB', needsCoreML: true },
+      {
+        name: 'large-v3-turbo',
+        size: '1.62 GB',
+        releasedAt: '2024-10',
+        needsCoreML: true,
+      },
       {
         name: 'large-v3-turbo-q5_0',
         size: '574 MB',
+        releasedAt: '2024-10',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'large-v3-turbo-q8_0',
         size: '874 MB',
+        releasedAt: '2024-10',
         needsCoreML: false,
         isQuantized: true,
       },
@@ -217,27 +245,30 @@ export const modelCategories: ModelCategory[] = [
     quality: 5,
     minRAM: 16,
     models: [
-      { name: 'large-v3', size: '3.1 GB', needsCoreML: true },
+      { name: 'large-v3', size: '3.1 GB', releasedAt: '2023-11', needsCoreML: true },
       {
         name: 'large-v3-q5_0',
         size: '1.08 GB',
+        releasedAt: '2023-11',
         needsCoreML: false,
         isQuantized: true,
       },
-      { name: 'large-v2', size: '3.09 GB', needsCoreML: true },
+      { name: 'large-v2', size: '3.09 GB', releasedAt: '2022-12', needsCoreML: true },
       {
         name: 'large-v2-q5_0',
         size: '1.08 GB',
+        releasedAt: '2022-12',
         needsCoreML: false,
         isQuantized: true,
       },
       {
         name: 'large-v2-q8_0',
         size: '1.66 GB',
+        releasedAt: '2022-12',
         needsCoreML: false,
         isQuantized: true,
       },
-      { name: 'large-v1', size: '3.09 GB', needsCoreML: true },
+      { name: 'large-v1', size: '3.09 GB', releasedAt: '2022-09', needsCoreML: true },
     ],
   },
 ];

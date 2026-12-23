@@ -42,7 +42,11 @@ export function supportsTaskVadField(
   if (!supportsOutcomeStrategy(engine)) return false;
   if (key === 'vadSamplesOverlap') return isBuiltinEngineId(engine);
   if (key === 'vadSpeechPad')
-    return isBuiltinEngineId(engine) || engine === 'fasterWhisper';
+    return (
+      isBuiltinEngineId(engine) ||
+      engine === 'fasterWhisper' ||
+      engine === 'qwenGpu'
+    );
   return true;
 }
 
@@ -94,9 +98,9 @@ export function isBuiltinEngineId(engine?: string): boolean {
   return (engine ?? 'builtin') === 'builtin';
 }
 
-/** maxContext / reduceRepetition 是否适用于该引擎（sherpa 系不适用，UI 据此隐藏）。 */
+/** maxContext / reduceRepetition 是否适用于该引擎（sherpa 系与 qwenGpu 不适用，UI 据此隐藏）。 */
 export function outcomeSupportsContextKnobs(engine?: string): boolean {
-  return !isSherpaEngineId(engine);
+  return !isSherpaEngineId(engine) && engine !== 'qwenGpu';
 }
 
 function readOutcome(value: unknown): SubtitleOutcome | undefined {
@@ -238,7 +242,7 @@ export function resolveEffectiveSettings(
       ...base,
       // Retain brief/quiet speech in faster-whisper's first pass. Only change
       // detection sensitivity; keep the existing segmentation and padding.
-      ...(engine === 'fasterWhisper'
+      ...(engine === 'fasterWhisper' || engine === 'qwenGpu'
         ? { vadThreshold: 0.35, vadMinSpeechDuration: 100 }
         : {}),
       useVAD: builtin ? false : true,
@@ -249,6 +253,13 @@ export function resolveEffectiveSettings(
   if (outcome === 'clean') {
     return withTaskVad({
       ...base,
+      ...(engine === 'qwenGpu'
+        ? {
+            vadThreshold: VAD_NOISY.vadThreshold,
+            vadMinSpeechDuration: VAD_NOISY.vadMinSpeechDuration,
+            vadMinSilenceDuration: VAD_NOISY.vadMinSilenceDuration,
+          }
+        : {}),
       useVAD: true,
       maxContext: 0,
       reduceRepetition: true,

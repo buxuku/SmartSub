@@ -6,8 +6,7 @@ import * as path from 'path';
 import { createMessageSender } from './messageHandler';
 import { logMessage } from './storeManager';
 import { wrapFileObject, ensureTempDir, getMd5 } from './fileUtils';
-import { CONTENT_TEMPLATES } from '../translate/constants';
-import { renderTemplate, getExtraResourcesPath } from './utils';
+import { getExtraResourcesPath } from './utils';
 import {
   assertTaskRunEditable,
   taskRunService,
@@ -38,6 +37,7 @@ import { subtitleOutputFilesToSave } from '../../types/subtitleOutput';
 import { atomicReplaceTextFile } from './atomicFile';
 import {
   layoutSubtitleColumns,
+  renderBilingualCueText,
   type SubtitleLayoutOptions,
 } from './subtitleLayout';
 import { getWorkItems, saveWorkItem } from './workItemStore';
@@ -232,15 +232,12 @@ function buildSubtitleFileContent(
         speakerOptions.layout,
         prefix ? `${prefix} ` : '',
       );
-    } else if (contentType === 'source') {
-      text = sourceContent;
     } else {
-      const template =
-        CONTENT_TEMPLATES[contentType] || CONTENT_TEMPLATES.onlyTranslate;
-      text = renderTemplate(template, {
+      text = renderBilingualCueText(
         sourceContent,
         targetContent,
-      }).replace(/\n+$/, '');
+        contentType,
+      ).replace(/\n+$/, '');
     }
     return withSpeakerPrefix(subtitle, text);
   };

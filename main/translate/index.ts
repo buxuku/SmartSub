@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Provider, TranslationResult, TranslationResponseMeta } from './types';
 import { clearThinkingParamRejection } from '../service/thinkingControl';
 import { isThinkingActiveFromMeta } from '../helpers/thinkingModeDetector';
-import { CONTENT_TEMPLATES } from './constants';
+import { renderBilingualCueText } from '../helpers/subtitleLayout';
 import { createOrClearFile, appendToFile } from './utils/file';
 import {
   detectSubtitleFormatFromContent,
@@ -14,7 +14,7 @@ import {
   translateWithProvider,
   TRANSLATOR_MAP,
 } from './services/translationProvider';
-import { getSrtFileName, renderTemplate } from '../helpers/utils';
+import { getSrtFileName } from '../helpers/utils';
 import { logMessage, store } from '../helpers/storeManager';
 import { createExtendedProvider } from '../helpers/extendedProvider';
 import { IFiles, IFormData } from '../../types';
@@ -84,7 +84,6 @@ export default async function translate(
       'warning',
     );
   }
-  const renderContentTemplate = CONTENT_TEMPLATES[translateContent];
 
   // 译文后处理：
   // 1) 目标为中文时按简/繁做确定性归一，兜底 Ai 概率性输出繁体（issue #332）。
@@ -202,13 +201,12 @@ export default async function translate(
         const sourceContent = postProcessBilingualSource(result.sourceContent);
 
         // 根据用户设置的模板生成目标文件内容
-        const content = `${result.id}\n${result.startEndTime}\n${renderTemplate(
-          renderContentTemplate,
-          {
-            sourceContent,
-            targetContent,
-          },
-        )}`;
+        const renderedCueText = renderBilingualCueText(
+          sourceContent,
+          targetContent,
+          translateContent,
+        );
+        const content = `${result.id}\n${result.startEndTime}\n${renderedCueText}\n\n`;
         concatContent += content;
 
         // 对临时文件，只添加纯翻译内容

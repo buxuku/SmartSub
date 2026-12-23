@@ -94,9 +94,13 @@ export function getPyEnginesRoot(): string {
     .path;
 }
 
-/** 单个引擎运行时目录：<有效运行时根>/<engineId> */
+/** 单个引擎运行时目录：<有效运行时根>/<engineId>（omniasr-gpu / firered2-gpu 与 qwen3-asr-gpu 共用目录与 PyTorch） */
 export function getEngineDir(engineId: PyEngineId = DEFAULT_ENGINE_ID): string {
-  return path.join(getPyEnginesRoot(), engineId);
+  const folder =
+    engineId === 'omniasr-gpu' || engineId === 'firered2-gpu'
+      ? 'qwen3-asr-gpu'
+      : engineId;
+  return path.join(getPyEnginesRoot(), folder);
 }
 
 /** 运行时 site-packages（spawn 内嵌 python 时挂到 PYTHONPATH） */
@@ -132,7 +136,14 @@ export function isRuntimeDirIntact(runtimeDir: string): boolean {
 export function isRuntimeInstalled(
   engineId: PyEngineId = DEFAULT_ENGINE_ID,
 ): boolean {
-  return isRuntimeDirIntact(getEngineDir(engineId));
+  const runtimeDir = getEngineDir(engineId);
+  if (!isRuntimeDirIntact(runtimeDir)) return false;
+  if (engineId === 'omniasr-gpu') {
+    return fs.existsSync(
+      path.join(runtimeDir, 'site-packages-hf5', 'transformers', '__init__.py'),
+    );
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------

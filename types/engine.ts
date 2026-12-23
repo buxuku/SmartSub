@@ -1,6 +1,7 @@
 export type TranscriptionEngine =
   | 'builtin'
   | 'fasterWhisper'
+  | 'qwenGpu'
   | 'funasr'
   | 'qwen'
   | 'fireRedAsr'
@@ -80,8 +81,64 @@ export interface RemoteEngineManifest {
   runtime?: RemoteRuntimeInfo;
 }
 
-/** 可独立下载的 Python 引擎运行时标识。faster-whisper 是唯一 Python 引擎（其余本地 ASR 使用内置 sherpa-onnx）。 */
-export type PyEngineId = 'faster-whisper';
+/** 可独立下载的 Python 引擎运行时标识（faster-whisper、qwen3-asr-gpu、omniasr-gpu 与 firered2-gpu）。 */
+export type PyEngineId =
+  | 'faster-whisper'
+  | 'qwen3-asr-gpu'
+  | 'omniasr-gpu'
+  | 'firered2-gpu';
+
+export type QwenGpuDevice = 'cuda' | 'auto' | 'cpu';
+export type QwenGpuDtype = 'auto' | 'bfloat16' | 'float16' | 'float32';
+export type QwenGpuModelSource = 'hf-mirror' | 'huggingface' | 'modelscope';
+
+export interface QwenGpuRuntimeInstallProgress {
+  status:
+    | 'idle'
+    | 'preparing'
+    | 'installing_torch'
+    | 'installing_qwen'
+    | 'verifying'
+    | 'completed'
+    | 'error';
+  progress: number;
+  message?: string;
+  error?: string;
+}
+
+export interface QwenGpuModelDownloadProgress {
+  status:
+    | 'idle'
+    | 'installing_runtime'
+    | 'downloading'
+    | 'verifying'
+    | 'completed'
+    | 'error';
+  modelId: string;
+  progress: number;
+  downloaded: number;
+  total: number;
+  speed: number;
+  eta: number;
+  stageLabel?: string;
+  error?: string;
+}
+
+export interface QwenGpuStatus {
+  runtimeInstalled: boolean;
+  hf5Ready?: boolean;
+  runtimeStatus: EngineStatus;
+  runtimeDir: string;
+  modelsPath: string;
+  models: Array<{
+    id: string;
+    installed: boolean;
+    asrInstalled: boolean;
+    alignerInstalled: boolean;
+  }>;
+  cudaAvailable?: boolean;
+  gpuName?: string;
+}
 
 export interface PyEngineUpdateInfo {
   installed: boolean;

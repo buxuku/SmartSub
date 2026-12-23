@@ -296,8 +296,9 @@
     "custom": {
       "title": "手动调节",
       "desc": "手动调整上下文长度、VAD、抗重复等底层参数。",
+      "qwenGpuDesc": "手动调整流式 Silero VAD 开关及灵敏度、语音时长等底层参数。",
       "sectionTitle": "手动调节参数",
-      "sherpaNote": "当前引擎（FunASR / Qwen / FireRed / Parakeet）的 VAD 为结构性常开，且无「上下文长度 / 抗重复」概念。如需细调 VAD 灵敏度，请到「设置」页调整。"
+      "sherpaNote": "当前引擎（FunASR / Qwen / FireRed / Parakeet）的 VAD 为结构性常开，且无「上下文长度 / 抗重复」概念，可直接在下方滑块细调当前任务的 VAD 参数。"
     },
     "compare": {
       "toggle": "看看不同效果的字幕差异",
@@ -316,7 +317,12 @@
     "label": "语音活动检测（VAD）",
     "on": "更快更稳：内置 whisper 引擎只在检测到的语音段内识别，自动跳过静音/背景音，明显减少该处的重复或幻觉字幕；字幕按 token 对齐到语音段，时间轴贴合语音、较稳。",
     "off": "文本最完整：内置 whisper 引擎分段更细、标点更全（短 / 中文件、中文推荐）；静音处的多余字幕由能量兜底压低；faster-whisper 等其他引擎在静音/音乐处仍可能出现重复或幻觉字幕。",
-    "hint": "想要最完整文本、最细分段时可关闭；想要最稳时间轴、静音处最少杂字时建议开启。仅作用于当前任务。"
+    "hint": "想要最完整文本、最细分段时可关闭；想要最稳时间轴、静音处最少杂字时建议开启。仅作用于当前任务。",
+    "qwenGpuOn": "更快更稳：PyTorch CUDA 引擎会通过流式 Silero VAD 仅识别人声片段，跳过纯静音和背景噪音，大幅提速并降低超长视频显存压力。",
+    "qwenGpuOff": "全量定长切分：关闭 VAD 后将按最长语音时长（默认 25 秒）流式切片逐段识别，保留所有环境声段但耗时更长。",
+    "qwenGpuHint": "背景噪音或静音较多时建议开启，并配合下方 VAD 语音阈值与时长滑块微调；仅作用于当前任务。",
+    "fasterWhisperOn": "更快更稳：faster-whisper 会通过内置 Silero VAD 仅在检测到的语音段内识别，自动跳过静音与背景噪音，显著减少重复或幻觉字幕。",
+    "fasterWhisperOff": "全量识别：关闭 VAD 后 faster-whisper 会对整段音频连续解码，尽量保留轻声词句，但静音/音乐处可能出现重复或幻觉字幕。"
   },
   "reduceRepetition": {
     "label": "减少重复 / 幻觉字幕",
@@ -362,6 +368,55 @@
         "label": "无语音阈值",
         "placeholder": "引擎默认：0.6",
         "hint": "范围 0–1。与对数概率阈值共同判断是否跳过无语音片段；越低越容易跳过。"
+      }
+    }
+  },
+  "qwenGpuAdvanced": {
+    "title": "高级解码参数",
+    "summary": "可选；留空使用引擎默认值",
+    "description": "仅对当前 PyTorch CUDA（Qwen3-ASR）任务生效。支持热词上下文偏置、ForcedAligner 词级精准对齐及 LLM 解码参数细调；留空使用引擎默认策略。",
+    "canaryDescription": "仅对当前 NVIDIA Canary-Qwen-2.5B 任务生效。支持流式 Silero VAD 分片与 Qwen3-1.7B LoRA 解码参数细调（英文转写）；留空使用引擎默认策略。",
+    "fireredAedDescription": "仅对当前 FireRedASR2-AED 任务生效。AED 架构内置注意力声学解码与字/词级时间戳，可调节批量推理大小（Batch size）控制显存与速度。",
+    "fireredLlmDescription": "仅对当前 FireRedASR2-LLM 任务生效。支持流式 Silero VAD 分片与 Qwen2-7B 解码参数细调；留空使用引擎默认策略。",
+    "omniLlmDescription": "仅对当前 Meta Omnilingual ASR (LLM) 任务生效。支持流式 Silero VAD 分片与自回归 LLM 解码参数细调；留空使用引擎默认策略。",
+    "omniCtcDescription": "仅对当前 Meta Omnilingual ASR (CTC) 任务生效。CTC 架构为非自回归贪心解码，可调节批量推理大小（Batch size）控制显存与速度。",
+    "rangeError": "请输入 {{min}} 到 {{max}} 之间的数字",
+    "integerRangeError": "请输入 {{min}} 到 {{max}} 之间的整数",
+    "reset": "全部恢复为引擎默认值",
+    "fields": {
+      "use_forced_aligner": {
+        "label": "启用 ForcedAligner 词级对齐",
+        "hint": "调用 Qwen3-ForcedAligner-0.6B 生成精确词级时间戳，大幅改善断句与时间轴贴合度（不支持的语种自动回退段级时间轴）。"
+      },
+      "context": {
+        "label": "热词 / 上下文偏置（Context）",
+        "placeholder": "可填写专有名词、车队/车手名、人名或专业术语，支持中英文及长句背景说明…",
+        "hint": "直接注入 Qwen3-ASR 的 context 偏置，建议仅填入少量容易听错的人名、专有名词或背景提示，用于降低错别字（留空则由后续 AI 精修与顶部词库负责校准）。"
+      },
+      "temperature": {
+        "label": "采样温度（Temperature）",
+        "placeholder": "引擎默认：0.0（确定性解码）",
+        "hint": "范围 0–2。0 为最稳妥的确定性解码，适当调高可增加候选多样性。"
+      },
+      "top_p": {
+        "label": "核采样（Top-p）",
+        "placeholder": "引擎默认：1.0",
+        "hint": "范围 0.1–1.0。仅在温度大于 0 时参与采样约束。"
+      },
+      "repetition_penalty": {
+        "label": "重复惩罚（Repetition penalty）",
+        "placeholder": "引擎默认：1.0",
+        "hint": "范围 1.0–2.0。大于 1 可抑制循环复读，建议 1.0–1.15；过高可能影响正常重复词。"
+      },
+      "max_new_tokens": {
+        "label": "单段最大生成 Token",
+        "placeholder": "引擎默认：512",
+        "hint": "范围 64–4096 的整数。限制单个 VAD 语音段最多生成的 token 数量。"
+      },
+      "batch_size": {
+        "label": "推理批大小（Batch size）",
+        "placeholder": "引擎默认：4",
+        "hint": "范围 1–32 的整数。越大吞吐越快但显存占用越高（16GB 显存建议 4–8）。"
       }
     }
   },
@@ -789,7 +844,15 @@
   "processing": {
     "processAgain": "重新处理",
     "configLocked": "处理中，参数暂不可修改。取消后可调整参数重新处理。",
-    "adjustAndRepeat": "可以直接调整参数后重新处理，未变化的步骤会自动复用。"
+    "adjustAndRepeat": "可以直接调整参数后重新处理，未变化的步骤会自动复用。",
+    "configLockedAppendable": "处理中参数暂不可改，可继续导入或拖入同类型文件加入当前队列。",
+    "pendingNewFilesHint": "已新增 {{count}} 个待处理任务，点击「开始任务」直接处理，已完成任务不受影响。",
+    "midRunAdded": "已中途加入 {{count}} 个任务到当前队列",
+    "midRunAddedPaused": "已加入 {{count}} 个任务，恢复运行后将自动处理",
+    "midRunMediaOnly": "当前为音视频转写任务，中途仅支持追加视频或音频文件",
+    "midRunSubtitleOnly": "当前为字幕处理任务，中途仅支持追加字幕文件",
+    "midRunImportMediaTip": "运行中可继续导入视频或音频文件加入当前队列",
+    "midRunImportSubtitleTip": "运行中可继续导入字幕文件加入当前队列"
   },
   "stageSettings": {
     "label": "处理参数",

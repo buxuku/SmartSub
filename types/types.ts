@@ -22,6 +22,10 @@ export interface ISystemInfo {
   fasterWhisperModelsInstalled?: string[];
   fasterWhisperModelsPath?: string;
   pythonEngineStatus?: EngineStatus;
+  /** Qwen3-ASR GPU 运行时与模型状态 */
+  qwenGpuRuntimeStatus?: EngineStatus;
+  qwenGpuModelsInstalled?: string[];
+  qwenGpuModelsPath?: string;
   /** funasr 引擎包是否已安装 */
   funasrEngineInstalled?: boolean;
   /** funasr 共用 VAD 是否已安装 */
@@ -67,6 +71,7 @@ export interface ISystemInfo {
   modelPathSources?: {
     ggml: StoragePathSource;
     ct2: StoragePathSource;
+    qwenGpu?: StoragePathSource;
     funasr: StoragePathSource;
     qwen: StoragePathSource;
     firered: StoragePathSource;
@@ -332,6 +337,16 @@ export interface IFormData {
   fasterWhisperCompressionRatioThreshold?: number;
   fasterWhisperLogProbThreshold?: number;
   fasterWhisperNoSpeechThreshold?: number;
+  /**
+   * Qwen3-ASR-1.7B + ForcedAligner GPU 解码高级参数（均为任务级、可选）。
+   */
+  qwenGpuContext?: string;
+  qwenGpuUseForcedAligner?: boolean;
+  qwenGpuTemperature?: number;
+  qwenGpuTopP?: number;
+  qwenGpuRepetitionPenalty?: number;
+  qwenGpuMaxNewTokens?: number;
+  qwenGpuBatchSize?: number;
   /** 中文标点去除（任务级开关）：开启后把中文标点替换为空格。作用于源字幕(中文源)与译文(中文目标)。缺省关闭。 */
   removeChinesePunctuation?: boolean;
   /** AI 语义断句（精修遍 A，openspec: add-ai-subtitle-refine）。缺省关闭；旧快照无此键即关闭。 */

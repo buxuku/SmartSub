@@ -42,10 +42,12 @@ interface ParakeetModelStatus {
   models: { id: ParakeetModelId; installed: boolean }[];
 }
 
-const ParakeetModelSection: React.FC<{ onUpdate?: () => void }> = ({
-  onUpdate,
-}) => {
+const ParakeetModelSection: React.FC<{
+  recommendedModelId?: string | null;
+  onUpdate?: () => void;
+}> = ({ recommendedModelId, onUpdate }) => {
   const { t } = useTranslation('resources');
+  const { t: modelsT } = useTranslation('modelsControl');
   const { t: commonT } = useTranslation('common');
   const [status, setStatus] = useState<ParakeetModelStatus | null>(null);
   const [progress, setProgress] = useState<Record<string, number>>({});
@@ -204,8 +206,17 @@ const ParakeetModelSection: React.FC<{ onUpdate?: () => void }> = ({
                 key={id}
                 icon={Mic}
                 name={t(`engines.parakeet.models.${id}.name`)}
+                releasedAt={
+                  id === 'parakeet-tdt-0.6b-v3'
+                    ? '2025-08'
+                    : id === 'parakeet-tdt-0.6b-v2'
+                      ? '2025-04'
+                      : '2024-05'
+                }
                 desc={t(`engines.parakeet.models.${id}.desc`)}
                 installed={installed}
+                recommended={id === recommendedModelId}
+                recommendedLabel={modelsT('recommended')}
                 busy={busy}
                 progressPercent={Math.round((progress[progressKey] ?? 0) * 100)}
                 phaseText={

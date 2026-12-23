@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useWatch } from 'react-hook-form';
 import {
   FormControl,
   FormDescription,
@@ -40,16 +41,21 @@ const FasterWhisperAdvancedNumberField: React.FC<{
   field: any;
 }> = ({ form, spec, field }) => {
   const { t } = useTranslation('tasks');
+  // 直接监听表单值（不传 defaultValue），避免 RHF useController 在被设为 undefined 时回退到挂载初值
+  const watchedValue = useWatch({
+    control: form.control,
+    name: spec.settingKey,
+  });
   const [draft, setDraft] = useState(() =>
-    formatAdvancedNumberDraft(field.value),
+    formatAdvancedNumberDraft(watchedValue),
   );
   const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     if (!editing) {
-      setDraft(formatAdvancedNumberDraft(field.value));
+      setDraft(formatAdvancedNumberDraft(watchedValue));
     }
-  }, [editing, field.value]);
+  }, [editing, watchedValue]);
 
   const validationMessage = t(
     spec.integer
@@ -112,7 +118,6 @@ const FasterWhisperAdvancedNumberField: React.FC<{
             updateFormValue(raw);
           }}
           onBlur={() => {
-            setEditing(false);
             const parsed = draft.trim() === '' ? undefined : Number(draft);
             if (
               parsed === undefined ||
@@ -123,13 +128,16 @@ const FasterWhisperAdvancedNumberField: React.FC<{
                 shouldDirty: true,
                 shouldValidate: true,
               });
+              form.clearErrors(spec.settingKey);
             } else {
               setDraft(String(parsed));
               form.setValue(spec.settingKey, parsed, {
                 shouldDirty: true,
                 shouldValidate: true,
               });
+              form.clearErrors(spec.settingKey);
             }
+            setEditing(false);
             field.onBlur();
           }}
         />
@@ -211,6 +219,7 @@ const FasterWhisperAdvancedFields: React.FC<{ form: any }> = ({ form }) => {
                 undefined,
                 { shouldDirty: true, shouldValidate: true },
               );
+              form.clearErrors(spec.settingKey);
             });
           }}
         >

@@ -15,13 +15,26 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
-import { CheckCircle2, ChevronDown, Settings2, Users } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  Cpu,
+  Settings2,
+  Star,
+  Users,
+} from 'lucide-react';
 import EngineIcon from '@/components/resources/engines/EngineIcon';
 import ModelLibrarySection from '@/components/resources/ModelLibrarySection';
 import SpeakerDiarizationModelSection from '@/components/resources/SpeakerDiarizationModelSection';
 import type { SherpaRuntime } from '@/components/resources/engines/useSherpaRuntime';
 import type { EngineStatus } from '../../../../types/engine';
 import type { ISystemInfo } from '../../../../types/types';
+import {
+  buildHardwareProfile,
+  formatHardwareBasisText,
+  recommendSherpaModels,
+  type HardwareProfile,
+} from 'lib/hardwareRecommendation';
 
 /** sherpa 系共享同一原生运行库，仅模型与少量参数不同。 */
 export type SherpaFamilyKey = 'funasr' | 'qwen' | 'fireRedAsr' | 'parakeet';
@@ -38,6 +51,8 @@ interface SherpaEngineGroupPanelProps {
   families: SherpaFamily[];
   systemInfo: ISystemInfo;
   systemInfoLoaded: boolean;
+  hardwareProfile?: HardwareProfile;
+  hardwareLoaded?: boolean;
   globalDownloading: boolean;
   onUpdate: () => void;
 }
@@ -149,11 +164,18 @@ const SherpaEngineGroupPanel: React.FC<SherpaEngineGroupPanelProps> = ({
   families,
   systemInfo,
   systemInfoLoaded,
+  hardwareProfile,
+  hardwareLoaded,
   globalDownloading,
   onUpdate,
 }) => {
   const { t } = useTranslation('resources');
+  const { t: modelsT } = useTranslation('modelsControl');
   const anyReady = families.some((f) => f.modelsReady);
+  const effectiveProfile =
+    hardwareProfile ?? buildHardwareProfile(systemInfo.totalMemoryGB, null);
+  const effectiveHardwareLoaded = hardwareLoaded ?? systemInfoLoaded;
+  const sherpaRec = recommendSherpaModels(effectiveProfile);
 
   // 运行库内置，无「未安装」态：仅区分「可用」与「需下载模型」。
   const familyBadge = (f: SherpaFamily) =>
@@ -192,6 +214,40 @@ const SherpaEngineGroupPanel: React.FC<SherpaEngineGroupPanelProps> = ({
         </p>
       )}
 
+      {/* 本机硬件检测与推荐模型卡 */}
+      <div className="rounded-lg border border-primary/30 bg-gradient-to-r from-primary/5 to-transparent p-3.5 flex items-start gap-3">
+        <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+          {effectiveHardwareLoaded ? (
+            <Star className="h-4 w-4 text-primary" />
+          ) : (
+            <Cpu className="h-4 w-4 text-primary animate-pulse" />
+          )}
+        </div>
+        <div className="min-w-0">
+          {!effectiveHardwareLoaded ? (
+            <p className="text-xs text-muted-foreground animate-pulse">
+              {modelsT('detectingHardware')}
+            </p>
+          ) : (
+            <>
+              <div className="text-sm font-semibold">
+                {modelsT('recommendedHero', {
+                  model: `${t(`engines.${sherpaRec.primaryFamily}.models.${sherpaRec.primaryModelId}.name`)}`,
+                })}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {formatHardwareBasisText(effectiveProfile, modelsT)}
+              </p>
+              {sherpaRec.preferGpuHint && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  {t('engines.hardwareRec.sherpaPreferGpuHint')}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
       {/* 各族分区：仅模型清单（复用 ModelLibrarySection 的下载/导入/删除/换路径） */}
       <div className="space-y-3">
         {families.map((f, index) => (
@@ -214,6 +270,8 @@ const SherpaEngineGroupPanel: React.FC<SherpaEngineGroupPanelProps> = ({
                   engine={f.engine}
                   systemInfo={systemInfo}
                   systemInfoLoaded={systemInfoLoaded}
+                  hardwareProfile={effectiveProfile}
+                  hardwareLoaded={effectiveHardwareLoaded}
                   globalDownloading={globalDownloading}
                   onUpdate={onUpdate}
                 />

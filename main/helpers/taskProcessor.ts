@@ -367,7 +367,14 @@ function queueManagedRun(
       formData: run.config,
     });
   }
+  runtime.completed = run.files.filter((f) =>
+    Object.values(f.stages).every((s) =>
+      ['succeeded', 'failed', 'cancelled'].includes(s.status),
+    ),
+  ).length;
   runtime.total = run.files.length;
+  updateTaskbarProgress();
+  syncTranscriptionPowerSaveBlocker();
   dispatchEvent = event;
   isProcessing = true;
   void processNextTasks(event);
@@ -439,6 +446,26 @@ export function setupTaskProcessor(mainWindow: BrowserWindow) {
       cancelManagedRuntime(input.projectId, event);
     return run;
   });
+  ipcMain.handle(
+    'taskRuns:appendFiles',
+    (
+      event,
+      input: { projectId: string; expectedRunId: string; files: IFiles[] },
+    ) => {
+      const service = taskRunService();
+      if (!service) throw new Error('TASK_RUNTIME_NOT_INITIALIZED');
+      const res = service.appendFiles(input);
+      if (
+        res.addedFileIds.length > 0 &&
+        !['paused', 'pausing', 'cancelling', 'cancelled'].includes(
+          res.run.status,
+        )
+      ) {
+        queueManagedRun(input.projectId, res.addedFileIds, event);
+      }
+      return res;
+    },
+  );
   ipcMain.handle(
     'submitTask',
     (event, payload: TaskSubmission): TaskSubmissionResult => {

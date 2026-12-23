@@ -14,6 +14,8 @@ const initial = {
   useLocalWhisper: false,
   fasterWhisperDevice: 'auto',
   fasterWhisperComputeType: 'auto',
+  qwenGpuDevice: 'cuda',
+  qwenGpuDtype: 'bfloat16',
 };
 beforeEach(() => {
   window.ipc = {
@@ -116,9 +118,13 @@ test('engine field validation accepts supported CTranslate2 values and rejects i
     expect(invalidEngineSettings({ fasterWhisperComputeType: value })).toEqual(
       [],
     );
+  for (const value of ['auto', 'bfloat16', 'float16', 'float32'])
+    expect(invalidEngineSettings({ qwenGpuDtype: value })).toEqual([]);
   for (const [key, values] of Object.entries({
     fasterWhisperDevice: ['bad', null, 3],
     fasterWhisperComputeType: ['', 'bad', false],
+    qwenGpuDevice: ['bad', null, 3],
+    qwenGpuDtype: ['', 'int8', 'bad', false],
     whisperCommand: [null, 3, []],
     useLocalWhisper: ['true', 1, null],
   }))

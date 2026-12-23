@@ -22,6 +22,7 @@ export interface ResolvedStorageLocation {
 export type StorageKind =
   | 'ggml'
   | 'ct2'
+  | 'qwenGpu'
   | 'funasr'
   | 'qwen'
   | 'firered'
@@ -32,6 +33,7 @@ export type StorageKind =
 export const STORAGE_SUBPATHS: Record<StorageKind, string[]> = {
   ggml: ['whisper-models'],
   ct2: ['faster-whisper-models'],
+  qwenGpu: ['models', 'qwen-gpu'],
   funasr: ['models', 'funasr'],
   qwen: ['models', 'qwen'],
   firered: ['models', 'firered'],
@@ -79,6 +81,7 @@ export interface StoragePathSettings {
   storageRoot?: string;
   modelsPath?: string;
   fasterWhisperModelsPath?: string;
+  qwenGpuModelsPath?: string;
   funasrModelsPath?: string;
   qwenModelsPath?: string;
   fireRedModelsPath?: string;
@@ -102,6 +105,7 @@ export function resolveTaskRunsRoot(
 const OVERRIDE_KEYS: Record<StorageKind, keyof StoragePathSettings> = {
   ggml: 'modelsPath',
   ct2: 'fasterWhisperModelsPath',
+  qwenGpu: 'qwenGpuModelsPath',
   funasr: 'funasrModelsPath',
   qwen: 'qwenModelsPath',
   firered: 'fireRedModelsPath',
@@ -173,6 +177,7 @@ export const STORAGE_PATH_SETTING_KEYS = [
   'storageRoot',
   'modelsPath',
   'fasterWhisperModelsPath',
+  'qwenGpuModelsPath',
   'funasrModelsPath',
   'qwenModelsPath',
   'fireRedModelsPath',

@@ -30,6 +30,8 @@ interface TaskControlsProps {
   autoStart?: boolean;
   ready?: boolean;
   allowRetry?: boolean;
+  preferStartLabel?: boolean;
+  onAppendNewFiles?: () => Promise<boolean>;
   beforeStart?: () => Promise<boolean>;
   /**
    * 开始前是否允许询问「使用内封字幕还是语音识别」。配置已固定的任务（只读快照页）
@@ -53,6 +55,8 @@ const TaskControls = ({
   autoStart,
   ready = true,
   allowRetry = true,
+  preferStartLabel = false,
+  onAppendNewFiles,
   beforeStart,
   promptEmbeddedSubtitles = true,
 }: TaskControlsProps) => {
@@ -136,6 +140,14 @@ const TaskControls = ({
         files.some((file) => !isSubtitleFile(file?.filePath?.toLowerCase()))
       ) {
         toast.error(t('tasks:subtitleFilesRequired'));
+        return;
+      }
+      if (onAppendNewFiles) {
+        const appended = await onAppendNewFiles();
+        if (appended) {
+          const status = await window.ipc.invoke('getTaskStatus', projectId);
+          setTaskStatus(status || 'idle');
+        }
         return;
       }
       // A new submission reevaluates every file and reuses eligible stage results.
@@ -333,7 +345,7 @@ const TaskControls = ({
           disabled={!files.length || starting || !ready}
         >
           <Play className="h-4 w-4" />
-          {currentRunRef.current
+          {currentRunRef.current && !preferStartLabel
             ? t('tasks:processing.processAgain')
             : taskStatus === 'cancelled'
               ? t('home:restartTask')

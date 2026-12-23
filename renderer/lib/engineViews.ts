@@ -12,6 +12,7 @@ import { CLOUD_VIEW_PREFIX } from '../../types/asrProvider';
 export const LOCAL_ENGINE_VIEWS = [
   'builtin',
   'fasterWhisper',
+  'qwenGpu',
   'sherpa',
   'localCli',
 ] as const;

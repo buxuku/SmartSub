@@ -47,10 +47,12 @@ interface FireRedModelStatus {
   models: { id: FireRedModelId; installed: boolean }[];
 }
 
-const FireRedModelSection: React.FC<{ onUpdate?: () => void }> = ({
-  onUpdate,
-}) => {
+const FireRedModelSection: React.FC<{
+  recommendedModelId?: string | null;
+  onUpdate?: () => void;
+}> = ({ recommendedModelId, onUpdate }) => {
   const { t } = useTranslation('resources');
+  const { t: modelsT } = useTranslation('modelsControl');
   const { t: commonT } = useTranslation('common');
 
   const [status, setStatus] = useState<FireRedModelStatus | null>(null);
@@ -209,10 +211,13 @@ const FireRedModelSection: React.FC<{ onUpdate?: () => void }> = ({
               name={t(
                 'engines.fireRedAsr.models.fire-red-asr-large-zh-en.name',
               )}
+              releasedAt="2025-01"
               desc={t(
                 'engines.fireRedAsr.models.fire-red-asr-large-zh-en.desc',
               )}
               installed={fireRedInstalled}
+              recommended={recommendedModelId === 'fire-red-asr-large-zh-en'}
+              recommendedLabel={modelsT('recommended')}
               busy={downloading === 'fire-red-asr-large-zh-en'}
               progressPercent={Math.round(
                 (progress['firered:fire-red-asr-large-zh-en'] ?? 0) * 100,

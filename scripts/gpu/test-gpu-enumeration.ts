@@ -133,6 +133,32 @@ async function main() {
     assert.match(buildWindowsGpuProbeCommand().args[3], /DriverVersion/);
   });
 
+  await test('Windows VRAM probe lines attach dedicated vramMB without breaking legacy outputs', () => {
+    assert.deepEqual(
+      parseWindowsGpuProbeOutput(
+        'GPU2=NVIDIA GeForce RTX 5070 Ti|NVIDIA|32.0.15.7200\r\n' +
+          'GPU2=AMD Radeon(TM) Graphics|Advanced Micro Devices, Inc.|32.0.1\r\n' +
+          'VRAM=NVIDIA GeForce RTX 5070 Ti|17094934528\r\n' +
+          'VRAM=AMD Radeon(TM) Graphics|4294967296\r\n' +
+          'VRAM=BadAdapter|not-a-number\r\n',
+      ),
+      [
+        {
+          model: 'NVIDIA GeForce RTX 5070 Ti',
+          vendor: 'NVIDIA',
+          driverVersion: '32.0.15.7200',
+          vramMB: 16303,
+        },
+        {
+          model: 'AMD Radeon(TM) Graphics',
+          vendor: 'Advanced Micro Devices, Inc.',
+          driverVersion: '32.0.1',
+          vramMB: 4096,
+        },
+      ],
+    );
+  });
+
   await test('probeWindowsGpus：把探测命令和超时交给 run，并解析输出', async () => {
     const seen: Array<{ file: string; args: string[]; timeoutMs: number }> = [];
     const result = await probeWindowsGpus(

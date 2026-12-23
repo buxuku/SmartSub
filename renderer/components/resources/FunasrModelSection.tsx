@@ -37,10 +37,12 @@ interface FunasrModelStatus {
 const ASR_MODELS: FunasrModelId[] = ['sensevoice-small', 'paraformer-zh'];
 
 const FunasrModelSection: React.FC<{
+  recommendedModelId?: string | null;
   onUpdate?: () => void;
   downSource?: string;
-}> = ({ onUpdate, downSource = 'hf-mirror' }) => {
+}> = ({ recommendedModelId, onUpdate, downSource = 'hf-mirror' }) => {
   const { t } = useTranslation('resources');
+  const { t: modelsT } = useTranslation('modelsControl');
   const { t: commonT } = useTranslation('common');
 
   const [status, setStatus] = useState<FunasrModelStatus | null>(null);
@@ -231,8 +233,17 @@ const FunasrModelSection: React.FC<{
         key={id}
         icon={Icon}
         name={t(`engines.funasr.models.${id}.name`)}
+        releasedAt={
+          id === 'sensevoice-small'
+            ? '2024-07'
+            : id === 'paraformer-zh'
+              ? '2024-02'
+              : undefined
+        }
         desc={t(`engines.funasr.models.${id}.desc`)}
         installed={installed}
+        recommended={id === recommendedModelId}
+        recommendedLabel={modelsT('recommended')}
         busy={isBusy}
         progressPercent={pct}
         trailing={trailing}

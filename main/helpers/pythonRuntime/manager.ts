@@ -54,6 +54,7 @@ interface RequestOptions {
 // 这里给足冗余并配合一次重试，彻底消除"偶发冷启动超时"。
 export const START_PING_TIMEOUT_MS = 60_000;
 const SHUTDOWN_GRACE_MS = 3_000;
+export const DEFAULT_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 
 export function buildSanitizedEnv(
   base: NodeJS.ProcessEnv = process.env,
@@ -96,13 +97,53 @@ export class PythonRuntimeManager {
   private stopping = false;
   // 当前 sidecar 服务的引擎；切换引擎需重启（换 PYTHONPATH / 模型环境）。
   private currentEngineId: PyEngineId | null = null;
+  private idleUnloadMs: number;
+  private idleTimer: NodeJS.Timeout | null = null;
 
   constructor(
     resolveCommand: (engineId: PyEngineId) => EngineCommand,
     logger?: EngineLogger,
+    idleUnloadMs: number = DEFAULT_IDLE_UNLOAD_MS,
   ) {
     this.resolveCommand = resolveCommand;
     this.logger = logger || (() => {});
+    this.idleUnloadMs = idleUnloadMs;
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private scheduleIdleUnload(): void {
+    this.clearIdleTimer();
+    if (
+      this.idleUnloadMs <= 0 ||
+      !this.proc ||
+      this.stopping ||
+      this.startingPromise ||
+      this.pending.size > 0
+    ) {
+      return;
+    }
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (
+        this.proc &&
+        this.pending.size === 0 &&
+        !this.stopping &&
+        !this.startingPromise
+      ) {
+        this.logger(
+          `Python engine (${this.currentEngineId}) idle for ${Math.round(this.idleUnloadMs / 1000)}s; stopping sidecar to release VRAM`,
+          'info',
+        );
+        void this.stop();
+      }
+    }, this.idleUnloadMs);
+    this.idleTimer.unref?.();
   }
 
   get isRunning(): boolean {
@@ -136,12 +177,14 @@ export class PythonRuntimeManager {
       const target = engineId;
       this.startingPromise = this.start(target).finally(() => {
         this.startingPromise = null;
+        this.scheduleIdleUnload();
       });
     }
     return this.startingPromise;
   }
 
   private async start(engineId: PyEngineId): Promise<PingResult> {
+    this.clearIdleTimer();
     this.currentEngineId = engineId;
     // 防重入：若残留旧进程（如上次 ping 超时未清理），先杀掉，避免孤儿 + 引用覆盖。
     if (this.proc) {
@@ -237,6 +280,7 @@ export class PythonRuntimeManager {
           `Python engine ready: version=${info.version} python=${info.python} engines=${JSON.stringify(info.engines)}`,
           'info',
         );
+        this.scheduleIdleUnload();
         return info;
       } catch (error) {
         // 关键：ping 失败（超时/退出）时务必杀掉仍在启动的进程，
@@ -287,6 +331,7 @@ export class PythonRuntimeManager {
     params: Record<string, unknown>,
     options?: RequestOptions,
   ): Promise<T> {
+    this.clearIdleTimer();
     if (!this.proc) {
       return Promise.reject(
         new PythonEngineError(
@@ -304,6 +349,7 @@ export class PythonRuntimeManager {
       if (options?.timeoutMs) {
         entry.timer = setTimeout(() => {
           this.pending.delete(id);
+          this.scheduleIdleUnload();
           reject(
             new PythonEngineError(
               'timeout',
@@ -355,6 +401,7 @@ export class PythonRuntimeManager {
   }
 
   async stop(): Promise<void> {
+    this.clearIdleTimer();
     const proc = this.proc;
     if (!proc) return;
     this.stopping = true;
@@ -418,6 +465,7 @@ export class PythonRuntimeManager {
       } else {
         entry.resolve(response.result);
       }
+      this.scheduleIdleUnload();
       return;
     }
 
@@ -439,6 +487,7 @@ export class PythonRuntimeManager {
   }
 
   private handleExit(reason: string): void {
+    this.clearIdleTimer();
     if (!this.proc) return;
     this.proc = null;
     this.lastPingInfo = null;
