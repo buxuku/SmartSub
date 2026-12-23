@@ -455,15 +455,35 @@ function parseLrc(content: string, strict = false): SubtitleCue[] {
   }
 
   entries.sort((a, b) => a.startMs - b.startMs);
+
+  // LRC [offset:+N] shifts lyrics earlier (-N ms) and [offset:-N] later (+N ms).
+  const shifted = entries.map((entry) => ({
+    startMs: Math.max(0, entry.startMs - offsetMs),
+    text: entry.text,
+  }));
+
+  // Merge entries sharing the same startMs (e.g. bilingual LRC lines) so they
+  // form a single multi-line cue instead of producing zero-duration ranges.
+  const groups: { startMs: number; texts: string[] }[] = [];
+  for (const entry of shifted) {
+    const last = groups[groups.length - 1];
+    if (last && last.startMs === entry.startMs) {
+      if (entry.text !== '') last.texts.push(entry.text);
+    } else {
+      groups.push({
+        startMs: entry.startMs,
+        texts: entry.text !== '' ? [entry.text] : [],
+      });
+    }
+  }
+
   const cues: SubtitleCue[] = [];
-  for (let i = 0; i < entries.length; i++) {
-    const startMs = Math.max(0, entries[i].startMs + offsetMs);
+  for (let i = 0; i < groups.length; i++) {
+    const { startMs, texts } = groups[i];
     const endMs =
-      i + 1 < entries.length
-        ? Math.max(startMs, entries[i + 1].startMs + offsetMs)
-        : startMs + 4000; // 末行给一个默认时长
-    if (entries[i].text === '') continue;
-    const cue = { startMs, endMs, text: entries[i].text };
+      i + 1 < groups.length ? groups[i + 1].startMs : startMs + 4000; // 末行给一个默认时长
+    if (texts.length === 0) continue;
+    const cue = { startMs, endMs, text: texts.join('\n') };
     if (strict) assertCue(cue);
     cues.push(cue);
   }
@@ -544,8 +564,14 @@ export function serializeCue(
       return `Dialogue: 0,${formatAssTime(cue.startMs)},${formatAssTime(
         cue.endMs,
       )},Default,,0,0,0,,${text.replace(/\n/g, '\\N')}\n`;
-    case 'lrc':
-      return `[${formatLrcTime(cue.startMs)}]${text.replace(/\n/g, ' ')}\n`;
+    case 'lrc': {
+      // One tag per line, so a bilingual cue is merged back by parseLrc.
+      const tag = `[${formatLrcTime(cue.startMs)}]`;
+      return text
+        .split(/\s*\n\s*/)
+        .map((line) => `${tag}${line}\n`)
+        .join('');
+    }
     case 'txt':
       return `${text}\n\n`;
     case 'srt':
