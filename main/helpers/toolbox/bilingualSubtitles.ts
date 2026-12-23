@@ -59,8 +59,18 @@ export async function mergeBilingualSubtitles(
       sDecoded.text,
     );
 
-    const pCues = parseSubtitleCues(pDecoded.text, pFormat);
-    const sCues = parseSubtitleCues(sDecoded.text, sFormat);
+    const ext = path.extname(primaryPath) || '.srt';
+    const baseName = path.basename(primaryPath, ext);
+    const dir = outputPath
+      ? path.dirname(outputPath)
+      : path.dirname(primaryPath);
+    const desiredOutput =
+      outputPath || path.join(dir, `${baseName}_bilingual${ext}`);
+    const format = detectSubtitleFormatFromContent(desiredOutput, '');
+
+    const parseOptions = { keepVttReferences: format === 'vtt' };
+    const pCues = parseSubtitleCues(pDecoded.text, pFormat, parseOptions);
+    const sCues = parseSubtitleCues(sDecoded.text, sFormat, parseOptions);
 
     if (pCues.length === 0 || sCues.length === 0) {
       return {
@@ -106,15 +116,6 @@ export async function mergeBilingualSubtitles(
       };
     });
 
-    const dir = outputPath
-      ? path.dirname(outputPath)
-      : path.dirname(primaryPath);
-    const ext = path.extname(primaryPath) || '.srt';
-    const baseName = path.basename(primaryPath, ext);
-
-    const desiredOutput =
-      outputPath || path.join(dir, `${baseName}_bilingual${ext}`);
-    const format = detectSubtitleFormatFromContent(desiredOutput, '');
     const outContent = serializeSubtitleCues(
       mergedCues,
       format as SubtitleFormat,
@@ -156,7 +157,9 @@ export async function splitBilingualSubtitles(
     const buf = await fs.promises.readFile(filePath);
     const decoded = decodeBufferToString(buf);
     const format = detectSubtitleFormatFromContent(filePath, decoded.text);
-    const cues = parseSubtitleCues(decoded.text, format);
+    const cues = parseSubtitleCues(decoded.text, format, {
+      keepVttReferences: format === 'vtt',
+    });
 
     if (cues.length === 0) {
       return {

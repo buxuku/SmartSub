@@ -134,7 +134,12 @@ export async function convertSubtitleFile(
       sourceEncoding,
     );
     const sourceFormat = detectSubtitleFormatFromContent(filePath, text);
-    let cues = parseSubtitleCues(text, sourceFormat);
+    // VTT 的样式清洗须在字符引用解码之前进行，由解析器完成
+    const cleanWhileParsing = cleanFormatting && sourceFormat === 'vtt';
+    let cues = parseSubtitleCues(text, sourceFormat, {
+      cleanText: cleanWhileParsing ? cleanSubtitleFormatting : undefined,
+      keepVttReferences: targetFormat === 'vtt',
+    });
 
     if (cues.length === 0 && sourceFormat !== 'txt') {
       return {
@@ -146,7 +151,7 @@ export async function convertSubtitleFile(
     }
 
     // 1. 样式清洗
-    if (cleanFormatting) {
+    if (cleanFormatting && !cleanWhileParsing) {
       cues = cues.map((cue) => ({
         ...cue,
         text: cleanSubtitleFormatting(cue.text),
