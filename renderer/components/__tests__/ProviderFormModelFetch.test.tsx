@@ -1,5 +1,12 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import axios from 'axios';
+import { PROVIDER_TYPES } from '../../../types/provider';
 import { ProviderForm } from '../ProviderForm';
 
 jest.mock('axios');
@@ -9,6 +16,27 @@ jest.mock('next-i18next', () => ({
       options?.defaultValue ?? key,
   }),
 }));
+
+// Keep the real model selector, but skip Radix positioning in jsdom.
+jest.mock('@/components/ui/popover', () => {
+  const React = require('react');
+  const Context = React.createContext({});
+  return {
+    Popover: ({ open, onOpenChange, children }: any) => (
+      <Context.Provider value={{ open, onOpenChange }}>
+        {children}
+      </Context.Provider>
+    ),
+    PopoverTrigger: ({ children }: any) => {
+      const { open, onOpenChange } = React.useContext(Context);
+      return React.cloneElement(children, {
+        onClick: () => onOpenChange(!open),
+      });
+    },
+    PopoverContent: ({ children }: any) =>
+      React.useContext(Context).open ? <div>{children}</div> : null,
+  };
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -20,36 +48,12 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const fields = [
-  {
-    key: 'apiUrl',
-    label: 'Base url',
-    type: 'url',
-    required: true,
-    defaultValue: 'http://a.test/v1',
-    placeholder: 'http://127.0.0.1:8081/v1',
-  },
-  {
-    key: 'apiKey',
-    label: 'API Key',
-    type: 'password',
-    required: true,
-    defaultValue: 'not-needed',
-    placeholder: 'not-needed',
-  },
-  {
-    key: 'modelName',
-    label: 'modelName',
-    type: 'select',
-    required: true,
-    placeholder: 'selectModel',
-    options: [
-      'Index-Translate-9B',
-      'Index-Translate-2B',
-      'Index-Translate-35B-A3B',
-    ],
-  },
-] as any[];
+const fields = PROVIDER_TYPES.find(
+  (type) => type.id === 'indexTranslate',
+)!.fields.filter((field) =>
+  ['apiUrl', 'apiKey', 'modelName'].includes(field.key),
+);
+const staticModels = fields.find((field) => field.key === 'modelName')!.options;
 
 const baseProps = {
   fields,
@@ -58,6 +62,15 @@ const baseProps = {
   onTogglePassword: jest.fn(),
   providerId: 'index-test',
 };
+
+const valuesA = {
+  type: 'indexTranslate',
+  apiUrl: 'http://a.test/v1',
+  apiKey: 'not-needed',
+  modelName: '',
+};
+
+afterEach(() => jest.restoreAllMocks());
 
 test('a stale endpoint response cannot overwrite the current provider model list', async () => {
   const firstRequest = deferred<any>();
@@ -69,12 +82,6 @@ test('a stale endpoint response cannot overwrite the current provider model list
   );
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
-  const valuesA = {
-    type: 'indexTranslate',
-    apiUrl: 'http://a.test/v1',
-    apiKey: 'not-needed',
-    modelName: '',
-  };
   const valuesB = { ...valuesA, apiUrl: 'http://b.test/v1' };
 
   const view = render(<ProviderForm {...baseProps} values={valuesA} />);
@@ -100,4 +107,108 @@ test('a stale endpoint response cannot overwrite the current provider model list
   expect(
     screen.queryByRole('option', { name: 'A-only-model' }),
   ).not.toBeInTheDocument();
+});
+
+describe.each([
+  ['clearing the URL', { apiUrl: '' }, baseProps.providerId],
+  ['clearing the key', { apiKey: '' }, baseProps.providerId],
+  ['entering only whitespace', { apiKey: '  ' }, baseProps.providerId],
+  ['switching to an unconfigured clone', { apiKey: '' }, 'clone'],
+  [
+    'switching to a keyless endpoint',
+    { apiUrl: 'http://b.test/v1', apiKey: '' },
+    'clone',
+  ],
+] as const)('%s', (_, change, providerId) => {
+  test.each(['before', 'after'])(
+    'uses static options when A responds %s the change',
+    async (timing) => {
+      const request = deferred<any>();
+      (axios.get as jest.Mock).mockReturnValueOnce(request.promise);
+      const view = render(<ProviderForm {...baseProps} values={valuesA} />);
+      const respond = () =>
+        act(async () => {
+          request.resolve({ data: { data: [{ id: 'A-only-model' }] } });
+        });
+
+      if (timing === 'before') await respond();
+      view.rerender(
+        <ProviderForm
+          {...baseProps}
+          providerId={providerId}
+          values={{ ...valuesA, ...change }}
+        />,
+      );
+      if (timing === 'after') await respond();
+
+      expect(axios.get).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('combobox'));
+      expect(
+        screen.getAllByRole('option').map((option) => option.textContent),
+      ).toEqual(staticModels);
+    },
+  );
+});
+
+test('a valid clone at the same URL ignores a late response from the original instance', async () => {
+  const first = deferred<any>();
+  const second = deferred<any>();
+  (axios.get as jest.Mock)
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise);
+  const view = render(<ProviderForm {...baseProps} values={valuesA} />);
+  view.rerender(
+    <ProviderForm {...baseProps} providerId="clone" values={valuesA} />,
+  );
+  await act(async () => {
+    second.resolve({ data: { data: [{ id: 'clone-model' }] } });
+    first.resolve({ data: { data: [{ id: 'A-only-model' }] } });
+  });
+  fireEvent.click(screen.getByRole('combobox'));
+  expect(screen.getByRole('option')).toHaveTextContent('clone-model');
+});
+
+test('re-entering a key keeps stale models invalid until a new request on blur', async () => {
+  const first = deferred<any>();
+  (axios.get as jest.Mock)
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ data: { data: [{ id: 'new-model' }] } });
+  const view = render(<ProviderForm {...baseProps} values={valuesA} />);
+  view.rerender(
+    <ProviderForm {...baseProps} values={{ ...valuesA, apiKey: '' }} />,
+  );
+  await act(async () => {
+    first.resolve({ data: { data: [{ id: 'A-only-model' }] } });
+  });
+  view.rerender(
+    <ProviderForm {...baseProps} values={{ ...valuesA, apiKey: 'new-key' }} />,
+  );
+  expect(axios.get).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('combobox'));
+  expect(
+    screen.getAllByRole('option').map((option) => option.textContent),
+  ).toEqual(staticModels);
+  await act(async () => {
+    fireEvent.blur(screen.getByDisplayValue('new-key'));
+  });
+  expect(axios.get).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('combobox'));
+  expect(screen.getByRole('option')).toHaveTextContent('new-model');
+});
+
+test('Ollama still loads models without an API key', async () => {
+  (axios.get as jest.Mock).mockResolvedValueOnce({
+    data: { models: [{ name: 'llama' }] },
+  });
+  await act(async () => {
+    render(
+      <ProviderForm
+        {...baseProps}
+        values={{ type: 'ollama', apiUrl: 'http://local.test' }}
+      />,
+    );
+  });
+  expect(axios.get).toHaveBeenCalledWith('http://local.test/api/tags');
+  fireEvent.click(screen.getByRole('combobox'));
+  expect(screen.getByRole('option')).toHaveTextContent('llama');
 });
