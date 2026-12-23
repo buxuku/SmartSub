@@ -1270,6 +1270,11 @@ function cue(
     'labels: 未拉取时回落内置 premade 映射',
   );
   eq(
+    resolveTtsVoiceLabel(labeled, 'cgSgspJ2msm6clMCkdW9'),
+    'Jessica',
+    'labels: 内置 premade 映射名称与官方一致',
+  );
+  eq(
     resolveTtsVoiceLabel(labeled, 'unknown-id'),
     'unknown-id',
     'labels: 无映射原样展示 id',
