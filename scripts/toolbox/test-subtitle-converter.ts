@@ -69,6 +69,32 @@ async function runTests() {
       '这是第一句中文字幕。\n\n这是第二句中文字幕。',
     );
 
+    // 5. 清除样式时只移除真实标签，保留 VTT 中转义的尖括号文本
+    const vttPath = path.join(tmpDir, 'escaped.vtt');
+    fs.writeFileSync(
+      vttPath,
+      `WEBVTT
+
+00:00:01.000 --> 00:00:02.000
+<i>Press</i> &lt;Enter&gt;
+
+00:00:03.000 --> 00:00:04.000
+&lt;SPEAKER&gt;
+`,
+    );
+    const r3 = await convertSubtitleFile({
+      filePath: vttPath,
+      targetFormat: 'srt',
+      cleanFormatting: true,
+      outputDir: tmpDir,
+    });
+    assert.strictEqual(r3.success, true);
+    assert.strictEqual(
+      fs.readFileSync(r3.outputPath!, 'utf-8'),
+      '1\n00:00:01,000 --> 00:00:02,000\nPress <Enter>\n\n' +
+        '2\n00:00:03,000 --> 00:00:04,000\n<SPEAKER>\n\n',
+    );
+
     console.log('All subtitleConverter tests passed successfully!');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

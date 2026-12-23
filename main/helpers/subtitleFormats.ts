@@ -286,6 +286,7 @@ function parseSrtVtt(
   content: string,
   strict = false,
   format: SubtitleFormat = 'srt',
+  cleanText: (text: string) => string = (text) => text,
 ): SubtitleCue[] {
   let text = normalizeLineEndings(content);
   // 去除 VTT 头部（WEBVTT 行及其后元数据，直到首个空行）
@@ -335,7 +336,8 @@ function parseSrtVtt(
     )
       throw new Error('Missing blank line between subtitle cues');
     if (!strict && textLines.length === 0) continue;
-    const rawText = textLines.join('\n');
+    // 必须先清理标签再解码，否则 &lt;Enter&gt; 会被当成标签移除
+    const rawText = cleanText(textLines.join('\n'));
     const cueText = format === 'vtt' ? decodeVttText(rawText) : rawText;
     const cue = { startMs, endMs, text: cueText };
     if (strict) assertCue(cue);
@@ -500,7 +502,7 @@ function parseLrc(content: string, strict = false): SubtitleCue[] {
 export function parseSubtitleCues(
   content: string,
   format: SubtitleFormat,
-  options: { strict?: boolean } = {},
+  options: { strict?: boolean; cleanText?: (text: string) => string } = {},
 ): SubtitleCue[] {
   switch (format) {
     case 'ass':
@@ -514,7 +516,7 @@ export function parseSubtitleCues(
     case 'srt':
     case 'vtt':
     default:
-      return parseSrtVtt(content, options.strict, format);
+      return parseSrtVtt(content, options.strict, format, options.cleanText);
   }
 }
 
