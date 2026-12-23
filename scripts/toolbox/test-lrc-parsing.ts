@@ -1,11 +1,17 @@
 import assert from 'assert';
+import fs from 'fs/promises';
+import os from 'os';
+import path from 'path';
 import {
   convertSubtitleContent,
+  parseStartEndTime,
   parseSubtitleCues,
   parseSubtitleEntries,
+  serializeCue,
 } from '../../main/helpers/subtitleFormats';
+import { executeSubtitleSync } from '../../main/helpers/toolbox/subtitleSync';
 
-function runTests() {
+async function runTests() {
   // 1. Merges bilingual LRC lines sharing the same timestamp
   {
     const lrc = [
@@ -97,7 +103,67 @@ function runTests() {
     ]);
   }
 
-  console.log('All LRC parsing tests passed (4/4)');
+  const bilingual = [
+    '[00:10.00]Hello',
+    '[00:10.00]你好',
+    '[00:15.00]Goodbye',
+    '[00:15.00]再见',
+    '',
+  ].join('\n');
+
+  // 5. Saving a bilingual LRC keeps both lines under the same timestamp
+  {
+    assert.strictEqual(
+      convertSubtitleContent(bilingual, 'lrc', 'lrc'),
+      bilingual,
+    );
+
+    // The proofread editor saves entry by entry through serializeCue.
+    const saved = parseSubtitleEntries(bilingual, 'lrc', { strict: true })
+      .map(({ id, startEndTime, content }) =>
+        serializeCue(
+          { id, ...parseStartEndTime(startEndTime), text: content.join('\n') },
+          'lrc',
+        ),
+      )
+      .join('');
+    assert.strictEqual(saved, bilingual);
+  }
+
+  // 6. Shifting a bilingual LRC moves both lines and keeps them separate
+  {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'smartsub-lrc-'));
+    try {
+      const filePath = path.join(dir, 'input.lrc');
+      await fs.writeFile(filePath, bilingual);
+      for (const [offsetMs, first, second] of [
+        [0, '00:10.00', '00:15.00'],
+        [1500, '00:11.50', '00:16.50'],
+        [-1500, '00:08.50', '00:13.50'],
+      ] as const) {
+        const result = await executeSubtitleSync({
+          filePath,
+          outputPath: path.join(dir, `output-${offsetMs}.lrc`),
+          mode: 'offset',
+          offsetMs,
+        });
+        assert.ok(result.success, result.error);
+        assert.strictEqual(
+          await fs.readFile(result.outputPath, 'utf-8'),
+          bilingual
+            .replaceAll('00:10.00', first)
+            .replaceAll('00:15.00', second),
+        );
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  console.log('All LRC parsing tests passed (6/6)');
 }
 
-runTests();
+runTests().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

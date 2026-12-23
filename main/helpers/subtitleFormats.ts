@@ -564,8 +564,14 @@ export function serializeCue(
       return `Dialogue: 0,${formatAssTime(cue.startMs)},${formatAssTime(
         cue.endMs,
       )},Default,,0,0,0,,${text.replace(/\n/g, '\\N')}\n`;
-    case 'lrc':
-      return `[${formatLrcTime(cue.startMs)}]${text.replace(/\n/g, ' ')}\n`;
+    case 'lrc': {
+      // One tag per line, so a bilingual cue is merged back by parseLrc.
+      const tag = `[${formatLrcTime(cue.startMs)}]`;
+      return text
+        .split(/\s*\n\s*/)
+        .map((line) => `${tag}${line}\n`)
+        .join('');
+    }
     case 'txt':
       return `${text}\n\n`;
     case 'srt':
