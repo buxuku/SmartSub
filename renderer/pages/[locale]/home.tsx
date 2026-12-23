@@ -479,6 +479,26 @@ export default function LaunchpadPage() {
     }
   };
 
+  const importFolder = async () => {
+    if (importBusyRef.current || quickDownloadOpen || pendingImport) return;
+    importBusyRef.current = true;
+    setImporting(true);
+    try {
+      const result = await window?.ipc?.invoke('selectDirectory', {
+        title: t('globalDrop.selectFolder'),
+      });
+      if (result && !result.canceled && result.directoryPath) {
+        await importPaths([result.directoryPath]);
+      }
+    } catch (error) {
+      console.error('Failed to import launchpad folder:', error);
+      toast.error(t('globalDrop.failed'));
+    } finally {
+      importBusyRef.current = false;
+      setImporting(false);
+    }
+  };
+
   const handleGlobalDrop = (e: React.DragEvent) => {
     e.preventDefault();
     resetDrag();
@@ -831,51 +851,75 @@ export default function LaunchpadPage() {
             <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
               <Panel className="flex-none">
                 <PanelHeader title={t('startPanel.title')} />
-                <button
-                  type="button"
-                  onClick={() => void importFiles()}
-                  disabled={importing}
-                  aria-label={t('globalDrop.selectFiles')}
-                  aria-describedby="launchpad-import-description"
-                  aria-busy={importing}
+                <div
                   className={cn(
-                    'group m-2.5 mb-0 flex min-h-16 min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-dashed border-primary/35 bg-primary/[0.03] px-3 py-2 text-left transition-colors hover:border-primary hover:bg-primary/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70',
+                    'group m-2.5 mb-0 flex min-h-16 min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-dashed border-primary/35 bg-primary/[0.03] px-3 py-2 transition-colors hover:border-primary hover:bg-primary/[0.07]',
                     globalDragging &&
                       !dragCard &&
                       'border-primary bg-primary/10',
                   )}
                 >
-                  <span className="flex h-9 w-9 flex-none items-center justify-center rounded-md bg-primary/10 text-primary">
-                    {importing ? (
-                      <Loader2
-                        className="h-5 w-5 animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Upload className="h-5 w-5" aria-hidden="true" />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1 basis-40 break-words">
-                    <span className="block text-[13px] font-semibold leading-5 text-foreground">
-                      {t('globalDrop.entryTitle')}
-                      {importing && (
-                        <span className="sr-only" role="status">
-                          {t('globalDrop.importing')}
-                        </span>
+                  <button
+                    type="button"
+                    onClick={() => void importFiles()}
+                    disabled={importing}
+                    aria-label={t('globalDrop.entryTitle')}
+                    aria-describedby="launchpad-import-description"
+                    aria-busy={importing}
+                    className="flex min-w-0 flex-1 basis-48 items-center gap-3 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70"
+                  >
+                    <span className="flex h-9 w-9 flex-none items-center justify-center rounded-md bg-primary/10 text-primary">
+                      {importing ? (
+                        <Loader2
+                          className="h-5 w-5 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Upload className="h-5 w-5" aria-hidden="true" />
                       )}
                     </span>
-                    <span
-                      id="launchpad-import-description"
-                      className="mt-0.5 block text-xs leading-4 text-muted-foreground"
-                    >
-                      {t('globalDrop.entryDesc')}
+                    <span className="min-w-0 flex-1 break-words">
+                      <span className="block text-[13px] font-semibold leading-5 text-foreground">
+                        {t('globalDrop.entryTitle')}
+                        {importing && (
+                          <span className="sr-only" role="status">
+                            {t('globalDrop.importing')}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        id="launchpad-import-description"
+                        className="mt-0.5 block text-xs leading-4 text-muted-foreground"
+                      >
+                        {t('globalDrop.entryDesc')}
+                      </span>
                     </span>
-                  </span>
-                  <span className="ml-auto inline-flex h-8 flex-none items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground group-hover:border-primary/40">
-                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t('globalDrop.selectFiles')}
-                  </span>
-                </button>
+                  </button>
+                  <div className="ml-auto flex flex-none flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 bg-card px-2.5 text-xs"
+                      disabled={importing}
+                      onClick={() => void importFiles()}
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('globalDrop.selectFiles')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 bg-card px-2.5 text-xs"
+                      disabled={importing}
+                      onClick={() => void importFolder()}
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('globalDrop.selectFolder')}
+                    </Button>
+                  </div>
+                </div>
                 <div className="grid gap-2 p-2.5 sm:grid-cols-2 lg:grid-cols-3">
                   {[...BUILTIN_RECIPES, ...userRecipes].map((recipe) => {
                     const visual =

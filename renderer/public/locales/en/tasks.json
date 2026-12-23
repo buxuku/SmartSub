@@ -52,6 +52,7 @@
   "wizard": {
     "filesTitle": "Step 1 · Add files",
     "importFiles": "Import files",
+    "importFolder": "Import folder",
     "dropHint": "Drag video, subtitle, or reference script files here, or use the button in the top-right",
     "detectedMedia": "{{count}} video/audio file(s) detected",
     "detectedSubtitle": "{{count}} subtitle file(s) detected",
@@ -542,6 +543,7 @@
     "step3Desc": "Hit Start in the bottom-right corner to batch-process with live progress"
   },
   "import": "Import",
+  "importFolder": "Import folder",
   "clearList": "Clear list",
   "taskCount": "{{count}} tasks",
   "view": {

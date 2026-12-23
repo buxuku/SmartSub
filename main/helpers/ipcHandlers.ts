@@ -309,7 +309,7 @@ export function setupIpcHandlers(mainWindow: BrowserWindow) {
 
   ipcMain.on('openDialog', async (event, data) => {
     // fileType: 'srt'=仅字幕 | 'media'=仅媒体 | 'manuscript'=仅文稿 | 'media-and-manuscript'=媒体+文稿 | 'any'=媒体+字幕+文稿混合导入（向导单按钮）
-    const { fileType } = data;
+    const { fileType, directory } = data || {};
     const taskType =
       fileType === 'srt'
         ? 'translate'
@@ -369,16 +369,21 @@ export function setupIpcHandlers(mainWindow: BrowserWindow) {
                 ]
               : [{ name: 'Media Files', extensions: mediaExtensions }];
 
-    // macOS 支持同时选择文件和文件夹；Windows/Linux 两者互斥，仅支持选择文件
-    const properties: Electron.OpenDialogOptions['properties'] =
-      process.platform === 'darwin'
+    // directory=true 时跨平台显式选择文件夹；默认模式下 macOS 支持混选，Windows/Linux 仅选文件
+    const properties: Electron.OpenDialogOptions['properties'] = directory
+      ? ['openDirectory', 'multiSelections']
+      : process.platform === 'darwin'
         ? ['openFile', 'openDirectory', 'multiSelections']
         : ['openFile', 'multiSelections'];
 
-    const result = await dialog.showOpenDialog({
-      properties,
-      filters,
-    });
+    const result = await dialog.showOpenDialog(
+      directory
+        ? { properties }
+        : {
+            properties,
+            filters,
+          },
+    );
 
     const allValidPaths: string[] = [];
     for (const filePath of result.filePaths) {

@@ -76,6 +76,7 @@ const homeCode = loadHandlers('renderer/pages/[locale]/home.tsx', [
   'stageImport',
   'importPaths',
   'importFiles',
+  'importFolder',
   'handleGlobalDrop',
   'handleRecipeDrop',
 ]);
@@ -91,6 +92,7 @@ function simulate({
   hasProvider = true,
   existingDraft = null,
   saved = true,
+  selectedDirectory = { canceled: false, directoryPath: '/mixed-folder' },
 } = {}) {
   const calls = [];
   const errors = [];
@@ -166,6 +168,7 @@ function simulate({
           if (channel === 'getSystemInfo')
             return { modelsInstalled: hasModels ? ['base'] : [] };
           if (channel === 'getUserConfig') return {};
+          if (channel === 'selectDirectory') return selectedDirectory;
           if (channel !== 'getDroppedFiles') return [];
           const filters = {
             media: /\.(wav|mp4)$/i,
@@ -323,6 +326,35 @@ async function main() {
       `/zh/tasks/new?draft=${state.drafts[0].id}`,
     ]);
   });
+
+  await check(
+    'Explicit folder selection imports mixed media, subtitles and scripts into wizard',
+    async () => {
+      const state = simulate();
+      await vm.runInContext('importFolder()', state.context);
+      assert.equal(state.context.importBusyRef.current, false);
+      assert.deepEqual(
+        state.drafts[0].files.map((f) => f.filePath),
+        ['/clip.wav', '/clip.SRT', '/clip.md'],
+      );
+      assert.deepEqual(state.routes, [
+        `/zh/tasks/new?draft=${state.drafts[0].id}`,
+      ]);
+    },
+  );
+
+  await check(
+    'Canceled folder selection leaves drafts untouched and releases lock',
+    async () => {
+      const state = simulate({
+        selectedDirectory: { canceled: true, directoryPath: null },
+      });
+      await vm.runInContext('importFolder()', state.context);
+      assert.equal(state.context.importBusyRef.current, false);
+      assert.equal(state.drafts.length, 0);
+      assert.equal(state.routes.length, 0);
+    },
+  );
 
   await check(
     'Full workflow preserves mixed media and subtitle pairing',
