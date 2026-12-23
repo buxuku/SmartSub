@@ -12,9 +12,21 @@ const TIME = String.raw`(?:\d+:)?\d{1,2}:\d{2}(?:[.,]\d+)?`;
 const VTT_TIMING_LINE = new RegExp(
   `^([ \\t]*)(${TIME})([ \\t]*-->[ \\t]*)(${TIME})(?=[ \\t]|$)(.*)$`,
 );
+const VTT_INLINE_TIMESTAMP = /^<((?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3})>$/;
 const ASS_TIME_FIELD = new RegExp(`^([ \\t]*)(${TIME})([ \\t]*)$`);
 
-function retimeVtt(text: string, shift: ShiftTiming) {
+function formatVttTimeLike(time: number, original: string) {
+  const formatted = formatVttTime(time);
+  return original.split(':').length === 2 && formatted.startsWith('00:')
+    ? formatted.slice(3)
+    : formatted;
+}
+
+function retimeVtt(
+  text: string,
+  shift: ShiftTiming,
+  mapTimestamp?: (ms: number) => number,
+) {
   // Keep the original newline tokens, so everything except cue times survives.
   const lines = text.split(/(\r\n|\n|\r)/);
   let cuesCount = 0;
@@ -49,18 +61,43 @@ function retimeVtt(text: string, shift: ShiftTiming) {
       continue;
     }
 
-    const format = (time: number, original: string) => {
-      const formatted = formatVttTime(time);
-      return original.split(':').length === 2 && formatted.startsWith('00:')
-        ? formatted.slice(3)
-        : formatted;
-    };
     lines[timingIndex] =
       leading +
-      (next.startMs === startMs ? startTime : format(next.startMs, startTime)) +
+      (next.startMs === startMs
+        ? startTime
+        : formatVttTimeLike(next.startMs, startTime)) +
       arrow +
-      (next.endMs === endMs ? endTime : format(next.endMs, endTime)) +
+      (next.endMs === endMs
+        ? endTime
+        : formatVttTimeLike(next.endMs, endTime)) +
       settings;
+
+    if (mapTimestamp) {
+      // Inline timestamps are absolute media times, in strictly increasing order
+      // and strictly inside the serialized cue bounds.
+      let previous = Math.round(next.startMs);
+      const cueEnd = Math.round(next.endMs);
+      for (let line = timingIndex + 2; line < end; line += 2) {
+        const payload = lines[line].replace(/<[^>]*>/g, (tag) => {
+          const match = VTT_INLINE_TIMESTAMP.exec(tag);
+          if (!match) return tag;
+          const original = parseTimeToMs(match[1]);
+          const mapped = Math.round(mapTimestamp(original));
+          if (!(mapped > previous && mapped < cueEnd)) return '';
+          previous = mapped;
+          return mapped === original
+            ? tag
+            : `<${formatVttTimeLike(mapped, match[1])}>`;
+        });
+        if (!payload.trim()) {
+          // A blank line would end the cue early, so remove a marker-only line.
+          lines[line] = '';
+          if (line + 1 < lines.length) lines[line + 1] = '';
+        } else {
+          lines[line] = payload;
+        }
+      }
+    }
     cuesCount++;
   }
 
@@ -129,6 +166,9 @@ export function retimeFormattedSubtitle(
   text: string,
   format: 'vtt' | 'ass',
   shift: ShiftTiming,
+  mapTimestamp?: (ms: number) => number,
 ) {
-  return format === 'vtt' ? retimeVtt(text, shift) : retimeAss(text, shift);
+  return format === 'vtt'
+    ? retimeVtt(text, shift, mapTimestamp)
+    : retimeAss(text, shift);
 }

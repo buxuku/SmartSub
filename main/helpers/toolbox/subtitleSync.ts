@@ -28,11 +28,7 @@ import type {
   SubtitleSyncResult,
 } from '../../../types/toolbox';
 
-export function syncCues(
-  cues: SubtitleCue[],
-  config: SubtitleSyncConfig,
-  format?: SubtitleFormat,
-): SubtitleCue[] {
+function createRetimer(config: SubtitleSyncConfig, format?: SubtitleFormat) {
   const {
     mode,
     offsetMs = 0,
@@ -42,64 +38,70 @@ export function syncCues(
     p2SourceMs = 1,
     p2TargetMs = 1,
   } = config;
-  if (mode === 'scale' && (!Number.isFinite(scaleRatio) || scaleRatio <= 0))
-    throw new Error('Scale ratio must be positive and finite');
-  const fraction =
-    config.scaleFraction ||
-    FRAMERATE_RATIO_PRESETS.find((preset) => preset.ratio === scaleRatio)
-      ?.fraction;
-  const scale = (ms: number) =>
-    fraction ? scaleTimestampMs(ms, fraction) : Math.round(ms * scaleRatio);
-  if (mode === 'offset' && !Number.isFinite(offsetMs))
-    throw new Error('Offset must be finite');
-  if (
-    mode === 'two-point' &&
-    (![p1SourceMs, p1TargetMs, p2SourceMs, p2TargetMs].every(Number.isFinite) ||
+  let mapTimestamp = (ms: number) => ms;
+  if (mode === 'offset') {
+    if (!Number.isFinite(offsetMs)) throw new Error('Offset must be finite');
+    mapTimestamp = (ms) => ms + offsetMs;
+  } else if (mode === 'scale') {
+    if (!Number.isFinite(scaleRatio) || scaleRatio <= 0)
+      throw new Error('Scale ratio must be positive and finite');
+    const fraction =
+      config.scaleFraction ||
+      FRAMERATE_RATIO_PRESETS.find((preset) => preset.ratio === scaleRatio)
+        ?.fraction;
+    mapTimestamp = (ms) =>
+      fraction ? scaleTimestampMs(ms, fraction) : Math.round(ms * scaleRatio);
+  } else if (mode === 'two-point') {
+    if (
+      ![p1SourceMs, p1TargetMs, p2SourceMs, p2TargetMs].every(
+        Number.isFinite,
+      ) ||
       p2SourceMs <= p1SourceMs ||
-      p2TargetMs <= p1TargetMs)
-  )
-    throw new Error('Anchor timestamps must be finite and increasing');
+      p2TargetMs <= p1TargetMs
+    )
+      throw new Error('Anchor timestamps must be finite and increasing');
+    const factor = (p2TargetMs - p1TargetMs) / (p2SourceMs - p1SourceMs);
+    mapTimestamp = (ms) => Math.round(p1TargetMs + (ms - p1SourceMs) * factor);
+  }
 
-  return cues.flatMap((cue) => {
-    let newStart = cue.startMs;
-    let newEnd = cue.endMs;
-
-    if (mode === 'offset') {
-      newStart = Math.max(0, cue.startMs + offsetMs);
-      const shiftedEnd = cue.endMs + offsetMs;
+  const shiftCue = ({
+    startMs,
+    endMs,
+  }: Pick<SubtitleCue, 'startMs' | 'endMs'>) => {
+    const newStart = Math.max(0, mapTimestamp(startMs));
+    const shiftedEnd = mapTimestamp(endMs);
+    if (mode === 'offset' && offsetMs < 0) {
       // A cue wholly before the new timeline has no visible part.
-      if (offsetMs < 0 && shiftedEnd <= 0) return [];
-      newEnd =
-        offsetMs < 0 && shiftedEnd > newStart
-          ? format === 'ass'
-            ? // ASS stores centiseconds; don't serialize a visible cue at zero duration.
-              Math.max(shiftedEnd, (Math.floor(newStart / 10) + 1) * 10)
-            : shiftedEnd
-          : Math.max(newStart + 10, shiftedEnd);
-    } else if (mode === 'scale') {
-      newStart = Math.max(0, scale(cue.startMs));
-      newEnd = Math.max(newStart + 10, scale(cue.endMs));
-    } else if (mode === 'two-point') {
-      const srcRange = p2SourceMs - p1SourceMs;
-      const tgtRange = p2TargetMs - p1TargetMs;
-      if (srcRange !== 0) {
-        const factor = tgtRange / srcRange;
-        newStart = Math.max(
-          0,
-          Math.round(p1TargetMs + (cue.startMs - p1SourceMs) * factor),
-        );
-        newEnd = Math.max(
-          newStart + 10,
-          Math.round(p1TargetMs + (cue.endMs - p1SourceMs) * factor),
-        );
+      if (shiftedEnd <= 0) return undefined;
+      if (shiftedEnd > newStart) {
+        return {
+          startMs: newStart,
+          // ASS stores centiseconds; don't serialize a visible cue at zero duration.
+          endMs:
+            format === 'ass'
+              ? Math.max(shiftedEnd, (Math.floor(newStart / 10) + 1) * 10)
+              : shiftedEnd,
+        };
       }
     }
-
     return {
-      ...cue,
       startMs: newStart,
-      endMs: newEnd,
+      endMs: Math.max(newStart + 10, shiftedEnd),
     };
+  };
+
+  return { mapTimestamp, shiftCue };
+}
+
+export function syncCues(
+  cues: SubtitleCue[],
+  config: SubtitleSyncConfig,
+  format?: SubtitleFormat,
+): SubtitleCue[] {
+  const { shiftCue } = createRetimer(config, format);
+  return cues.flatMap((cue) => {
+    const next = shiftCue(cue);
+    return next ? [{ ...cue, ...next }] : [];
   });
 }
 
@@ -128,12 +130,18 @@ export async function executeSubtitleSync(
     if (format === 'vtt' || format === 'ass') {
       const unchangedOffset =
         config.mode === 'offset' && (config.offsetMs ?? 0) === 0;
-      const retimed = retimeFormattedSubtitle(text, format, (timing) => {
-        inputCuesCount++;
-        return unchangedOffset
-          ? timing
-          : syncCues([{ ...timing, text: '' }], config, format)[0];
-      });
+      let retimer: ReturnType<typeof createRetimer> | undefined;
+      const getRetimer = () => (retimer ??= createRetimer(config, format));
+      const retimed = retimeFormattedSubtitle(
+        text,
+        format,
+        (timing) => {
+          inputCuesCount++;
+          if (unchangedOffset) return timing;
+          return getRetimer().shiftCue(timing);
+        },
+        unchangedOffset ? undefined : (ms) => getRetimer().mapTimestamp(ms),
+      );
       outputContent = retimed.text;
       cuesCount = retimed.cuesCount;
     } else {
