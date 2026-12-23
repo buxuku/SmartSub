@@ -281,13 +281,21 @@ function escapeVttText(text: string): string {
     .replace(/-->/g, '--&gt;');
 }
 
+interface ParseSubtitleOptions {
+  strict?: boolean;
+  /** 在解码 VTT 字符引用之前清洗文本（仅 SRT / VTT）。 */
+  cleanText?: (text: string) => string;
+  /** 保留 VTT 字符引用不解码；结果会再写回 VTT 时使用，避免 &lt;b&gt; 变成标签。 */
+  keepVttReferences?: boolean;
+}
+
 /** 解析 SRT / VTT（两者块结构一致，时间分隔符不同，统一处理）。 */
 function parseSrtVtt(
   content: string,
-  strict = false,
-  format: SubtitleFormat = 'srt',
-  cleanText: (text: string) => string = (text) => text,
+  format: SubtitleFormat,
+  options: ParseSubtitleOptions,
 ): SubtitleCue[] {
+  const { strict = false, cleanText, keepVttReferences = false } = options;
   let text = normalizeLineEndings(content);
   // 去除 VTT 头部（WEBVTT 行及其后元数据，直到首个空行）
   if (/^WEBVTT/.test(text)) {
@@ -337,8 +345,10 @@ function parseSrtVtt(
       throw new Error('Missing blank line between subtitle cues');
     if (!strict && textLines.length === 0) continue;
     // 必须先清理标签再解码，否则 &lt;Enter&gt; 会被当成标签移除
-    const rawText = cleanText(textLines.join('\n'));
-    const cueText = format === 'vtt' ? decodeVttText(rawText) : rawText;
+    const joinedText = textLines.join('\n');
+    const rawText = cleanText ? cleanText(joinedText) : joinedText;
+    const cueText =
+      format === 'vtt' && !keepVttReferences ? decodeVttText(rawText) : rawText;
     const cue = { startMs, endMs, text: cueText };
     if (strict) assertCue(cue);
     cues.push(cue);
@@ -502,7 +512,7 @@ function parseLrc(content: string, strict = false): SubtitleCue[] {
 export function parseSubtitleCues(
   content: string,
   format: SubtitleFormat,
-  options: { strict?: boolean; cleanText?: (text: string) => string } = {},
+  options: ParseSubtitleOptions = {},
 ): SubtitleCue[] {
   switch (format) {
     case 'ass':
@@ -516,7 +526,7 @@ export function parseSubtitleCues(
     case 'srt':
     case 'vtt':
     default:
-      return parseSrtVtt(content, options.strict, format, options.cleanText);
+      return parseSrtVtt(content, format, options);
   }
 }
 
@@ -625,6 +635,8 @@ export function convertSubtitleContent(
   fromFormat: SubtitleFormat,
   toFormat: SubtitleFormat,
 ): string {
-  const cues = parseSubtitleCues(content, fromFormat);
+  const cues = parseSubtitleCues(content, fromFormat, {
+    keepVttReferences: toFormat === 'vtt',
+  });
   return serializeSubtitleCues(cues, toFormat);
 }

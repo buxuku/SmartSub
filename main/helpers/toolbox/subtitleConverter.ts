@@ -138,6 +138,7 @@ export async function convertSubtitleFile(
     const cleanWhileParsing = cleanFormatting && sourceFormat === 'vtt';
     let cues = parseSubtitleCues(text, sourceFormat, {
       cleanText: cleanWhileParsing ? cleanSubtitleFormatting : undefined,
+      keepVttReferences: targetFormat === 'vtt',
     });
 
     if (cues.length === 0 && sourceFormat !== 'txt') {

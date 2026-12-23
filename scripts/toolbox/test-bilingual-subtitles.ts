@@ -53,6 +53,32 @@ async function runTests() {
     assert.ok(part2.includes('你好世界'));
     assert.ok(!part2.includes('Hello World'));
 
+    // 3. VTT 合并、拆分后，转义的尖括号文本不能变成标签
+    const vttPrimary = path.join(tmpDir, 'primary.vtt');
+    const vttSecondary = path.join(tmpDir, 'secondary.vtt');
+    const vttCue = 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n';
+    fs.writeFileSync(vttPrimary, `${vttCue}Press &lt;Enter&gt;\n\n`);
+    fs.writeFileSync(vttSecondary, `${vttCue}按 &lt;Enter&gt;\n\n`);
+    const vttMerge = await mergeBilingualSubtitles({
+      primaryPath: vttPrimary,
+      secondaryPath: vttSecondary,
+      primaryPosition: 'top',
+    });
+    assert.strictEqual(vttMerge.success, true);
+    assert.strictEqual(
+      fs.readFileSync(vttMerge.outputPaths[0], 'utf-8'),
+      `${vttCue}Press &lt;Enter&gt;\n按 &lt;Enter&gt;\n\n`,
+    );
+    const vttSplit = await splitBilingualSubtitles({
+      filePath: vttMerge.outputPaths[0],
+      outputDir: tmpDir,
+    });
+    assert.strictEqual(vttSplit.success, true);
+    assert.deepStrictEqual(
+      vttSplit.outputPaths.map((file) => fs.readFileSync(file, 'utf-8')),
+      [`${vttCue}Press &lt;Enter&gt;\n\n`, `${vttCue}按 &lt;Enter&gt;\n\n`],
+    );
+
     const beforeFailure = fs.readdirSync(tmpDir).sort();
     const originalOpen = fs.openSync;
     try {
