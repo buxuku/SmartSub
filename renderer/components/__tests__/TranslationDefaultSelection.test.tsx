@@ -55,3 +55,21 @@ test('viewing a service leaves defaults unchanged until the explicit action succ
     await screen.findByRole('button', { name: 'currentDefault' }),
   ).toBeDisabled();
 });
+
+test('a custom ID must not also open from an unrelated built-in entry', async () => {
+  localStorage.clear();
+  const custom = {
+    id: 'indexTranslate',
+    type: 'openai',
+    name: 'My OpenAI',
+    isAi: true,
+  };
+  window.ipc = {
+    invoke: jest.fn(async (channel: string) =>
+      channel === 'getTranslationProviders' ? [custom] : {},
+    ),
+  } as any;
+  render(<ProvidersTab />);
+  expect(await screen.findByText(custom.name)).toBeInTheDocument();
+  expect(screen.queryByText('Index-Translate')).not.toBeInTheDocument();
+});
