@@ -125,20 +125,19 @@ function withAiPerformanceDefaults(provider: any, template: any): any {
   };
 }
 
-/**
- * 补齐缺失的内置服务商实例；已有同 type 实例（含用户自定义参数）原样保留。
- * 传入 ids 时只补指定服务商，用于增量版本升级。
- */
-export function addMissingBuiltinProviders(
+/** 预设使用类型名作为实例 ID；CLI/MCP 创建的其他类型实例可能已占用该 ID。 */
+function getMissingBuiltinProviders(
   providers: Provider[],
   ids?: string[],
 ): Provider[] {
   const existingTypes = new Set(providers.map((provider) => provider.type));
-  const missingProviders = PROVIDER_TYPES.filter(
+  const existingIds = new Set(providers.map((provider) => provider.id));
+  return PROVIDER_TYPES.filter(
     (type) =>
       type.isBuiltin &&
       (!ids || ids.includes(type.id)) &&
-      !existingTypes.has(type.id),
+      !existingTypes.has(type.id) &&
+      !existingIds.has(type.id),
   ).map((type) => ({
     id: type.id,
     name: type.name,
@@ -150,8 +149,14 @@ export function addMissingBuiltinProviders(
         .map((field) => [field.key, field.defaultValue]),
     ),
   }));
+}
 
-  return [...providers, ...missingProviders] as Provider[];
+/** 增量升级只在已有实例之后补入指定预设。 */
+export function addMissingBuiltinProviders(
+  providers: Provider[],
+  ids?: string[],
+): Provider[] {
+  return [...providers, ...getMissingBuiltinProviders(providers, ids)];
 }
 
 /** 将旧服务配置升级为按 `type` 识别的独立实例，并保留同类型重复实例。 */
@@ -242,12 +247,10 @@ export function migrateProviders(oldProviders: any[]): Provider[] {
       enableThinking: provider.enableThinking === true,
     }));
 
-  const builtinWithMissing = addMissingBuiltinProviders(
-    builtinProviders as Provider[],
-  );
-
+  // 自定义实例虽排在新增预设后面，判重时也必须包含它们。
   return normalizeFallbackProviderIds([
-    ...builtinWithMissing,
+    ...builtinProviders,
+    ...getMissingBuiltinProviders(normalized),
     ...customProviders,
   ] as Provider[]);
 }

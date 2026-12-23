@@ -46,6 +46,7 @@ export async function getAndInitializeProviders(): Promise<Provider[]> {
       const upgradedProviders = normalizeFallbackProviderIds(
         addMissingBuiltinProviders(savedProviders, ['indexTranslate']),
       );
+      assertProviderList(upgradedProviders);
       store.set('translationProviders', upgradedProviders);
       store.set('providerVersion', CURRENT_PROVIDER_VERSION);
       return upgradedProviders;
@@ -54,6 +55,7 @@ export async function getAndInitializeProviders(): Promise<Provider[]> {
     // 更早版本仍走完整历史迁移
     logMessage('Migrating providers', 'info');
     const migratedProviders = migrateProviders(savedProviders);
+    assertProviderList(migratedProviders);
     store.set('translationProviders', migratedProviders);
     store.set('providerVersion', CURRENT_PROVIDER_VERSION);
 

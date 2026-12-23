@@ -754,9 +754,9 @@ const ProvidersTab: React.FC = () => {
   const canRenameSelected = isCustomSelected || isAdditionalInstance;
   const supportsFallback = Boolean(
     currentProvider &&
-      getCurrentProviderType()?.fields?.some((field) =>
-        isProviderCredentialField(field.key),
-      ),
+    getCurrentProviderType()?.fields?.some((field) =>
+      isProviderCredentialField(field.key),
+    ),
   );
 
   const additionalBuiltinProviders = providers.filter((provider) => {
@@ -773,6 +773,12 @@ const ProvidersTab: React.FC = () => {
       (!showConfiguredOnly || isConfiguredById(provider.id)),
   );
 
+  // 内置入口按类型 ID 选中实例，不能指向占用同一 ID 的其他类型。
+  const builtinTypes = PROVIDER_TYPES.filter(
+    (type) =>
+      type.isBuiltin &&
+      !providers.some((p) => p.id === type.id && p.type !== type.id),
+  );
   const groupSections = (
     [
       { key: 'free', titleKey: 'groupFree' },
@@ -781,9 +787,8 @@ const ProvidersTab: React.FC = () => {
     ] as const
   ).map((section) => ({
     ...section,
-    items: PROVIDER_TYPES.filter(
+    items: builtinTypes.filter(
       (pt) =>
-        pt.isBuiltin &&
         (pt.group ?? 'mt') === section.key &&
         matchesQuery(typeDisplayName(pt), pt.name) &&
         (!showConfiguredOnly || isConfiguredById(pt.id)),
@@ -799,9 +804,7 @@ const ProvidersTab: React.FC = () => {
 
   // 总览三组统计：free/ai/mt 各组的已配置数与首个条目（供「查看」跳转）
   const overviewGroups = (['free', 'ai', 'mt'] as const).map((key) => {
-    const items = PROVIDER_TYPES.filter(
-      (pt) => pt.isBuiltin && (pt.group ?? 'mt') === key,
-    );
+    const items = builtinTypes.filter((pt) => (pt.group ?? 'mt') === key);
     return {
       key,
       configured: items.filter((pt) => isConfiguredById(pt.id)).length,
