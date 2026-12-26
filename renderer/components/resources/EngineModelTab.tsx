@@ -32,6 +32,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import FasterWhisperPanel from '@/components/resources/engines/panels/FasterWhisperPanel';
+import QwenGpuPanel from '@/components/resources/engines/panels/QwenGpuPanel';
 import SherpaEngineGroupPanel, {
   type SherpaFamilyKey,
 } from '@/components/resources/engines/SherpaEngineGroupPanel';
@@ -69,6 +70,11 @@ import type {
   EngineStatus,
   PyEngineDownloadProgress,
   PyEngineUpdateInfo,
+  QwenGpuDevice,
+  QwenGpuDtype,
+  QwenGpuModelDownloadProgress,
+  QwenGpuRuntimeInstallProgress,
+  QwenGpuStatus,
   TranscriptionEngine,
 } from '../../../types/engine';
 import {
@@ -145,6 +151,13 @@ const EngineModelTab: React.FC = () => {
   const [downloadProgress, setDownloadProgress] =
     useState<PyEngineDownloadProgress | null>(null);
   const [showUninstallConfirm, setShowUninstallConfirm] = useState(false);
+  const [qwenGpuStatus, setQwenGpuStatus] = useState<QwenGpuStatus | null>(
+    null,
+  );
+  const [qwenGpuRuntimeProgress, setQwenGpuRuntimeProgress] =
+    useState<QwenGpuRuntimeInstallProgress | null>(null);
+  const [showQwenGpuUninstallConfirm, setShowQwenGpuUninstallConfirm] =
+    useState(false);
   const [taskBusy, setTaskBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const statusEpoch = useRef(0);
@@ -191,6 +204,8 @@ const EngineModelTab: React.FC = () => {
   const {
     fasterWhisperDevice: device,
     fasterWhisperComputeType: computeType,
+    qwenGpuDevice,
+    qwenGpuDtype,
     whisperCommand,
     useLocalWhisper: localCliEnabled,
   } = engineSettings.values;
@@ -229,7 +244,7 @@ const EngineModelTab: React.FC = () => {
       })
       .catch(() => {});
     try {
-      const [statuses, progress, taskStatus, fr, qr, frr, pr] =
+      const [statuses, progress, taskStatus, fr, qr, frr, pr, qgr] =
         await Promise.all([
           window?.ipc?.invoke('get-engine-status'),
           window?.ipc?.invoke('get-py-engine-download-progress'),
@@ -238,6 +253,7 @@ const EngineModelTab: React.FC = () => {
           window.ipc.invoke('getQwenModelStatus'),
           window.ipc.invoke('getFireRedModelStatus'),
           window.ipc.invoke('getParakeetModelStatus'),
+          window?.ipc?.invoke('qwen-gpu:get-status'),
         ]);
       if (token !== statusEpoch.current) return;
       if (
@@ -250,6 +266,10 @@ const EngineModelTab: React.FC = () => {
         throw new Error('INVALID_ENGINE_STATUS');
       setEngineStatuses(statuses);
       if (progress) setDownloadProgress(progress);
+      if (qgr?.success) {
+        setQwenGpuStatus(qgr as QwenGpuStatus);
+        if (qgr.runtimeProgress) setQwenGpuRuntimeProgress(qgr.runtimeProgress);
+      }
       const busy = isQueueBusy(taskStatus);
       setTaskBusy(busy);
       setFunasrModelsReady(!!fr.ready);
@@ -334,6 +354,25 @@ const EngineModelTab: React.FC = () => {
         if (progressValue >= 1) void updateSystemInfo();
       },
     );
+    const unsubQwenGpuRuntime = window?.ipc?.on(
+      'qwen-gpu:runtime-progress',
+      (next: QwenGpuRuntimeInstallProgress) => {
+        setQwenGpuRuntimeProgress(next);
+        if (next.status === 'completed' || next.status === 'error') {
+          void refresh();
+          void updateSystemInfo();
+        }
+      },
+    );
+    const unsubQwenGpuModel = window?.ipc?.on(
+      'qwen-gpu:model-progress',
+      (next: QwenGpuModelDownloadProgress) => {
+        if (next.status === 'completed' || next.status === 'error') {
+          void refresh();
+          void updateSystemInfo();
+        }
+      },
+    );
     return () => {
       statusEpoch.current++;
       modelEpoch.current++;
@@ -341,6 +380,8 @@ const EngineModelTab: React.FC = () => {
       unsubTask?.();
       unsubUpdate?.();
       unsubDownload?.();
+      unsubQwenGpuRuntime?.();
+      unsubQwenGpuModel?.();
     };
   }, [refresh, updateSystemInfo, t]);
 
@@ -512,6 +553,59 @@ const EngineModelTab: React.FC = () => {
     engineSettings.change({ fasterWhisperComputeType: value });
   };
 
+  const handleQwenGpuInstallRuntime = () =>
+    engineOperation.run(
+      async () => {
+        const result = await window.ipc.invoke('qwen-gpu:install-runtime');
+        if (result?.success !== true) {
+          throw new Error(result?.error || 'QWEN_GPU_INSTALL_FAILED');
+        }
+        return result;
+      },
+      () => {
+        void refresh();
+      },
+    );
+
+  const handleQwenGpuCancelRuntime = () => {
+    void window.ipc.invoke('qwen-gpu:cancel-runtime-install');
+  };
+
+  const handleQwenGpuUninstallRuntime = () => {
+    setShowQwenGpuUninstallConfirm(false);
+    return engineOperation.run(
+      async () => {
+        const result = await window.ipc.invoke('qwen-gpu:uninstall-runtime');
+        if (result?.success !== true) {
+          throw new Error(result?.error || 'QWEN_GPU_UNINSTALL_FAILED');
+        }
+        return result;
+      },
+      () => {
+        setQwenGpuRuntimeProgress(null);
+        void refresh();
+        void updateSystemInfo();
+      },
+    );
+  };
+
+  const handleQwenGpuDeviceChange = (value: QwenGpuDevice) => {
+    engineSettings.change({ qwenGpuDevice: value });
+  };
+
+  const handleQwenGpuDtypeChange = (value: QwenGpuDtype) => {
+    engineSettings.change({ qwenGpuDtype: value });
+  };
+
+  const qwenGpuRuntimeInstalled = Boolean(qwenGpuStatus?.runtimeInstalled);
+  const qwenGpuModelsReady =
+    qwenGpuStatus?.models?.some((m) => m.installed) ?? false;
+  const qwenGpuInstalling =
+    qwenGpuRuntimeProgress?.status === 'preparing' ||
+    qwenGpuRuntimeProgress?.status === 'installing_torch' ||
+    qwenGpuRuntimeProgress?.status === 'installing_qwen' ||
+    qwenGpuRuntimeProgress?.status === 'verifying';
+
   const fasterStatus = engineStatuses.fasterWhisper;
   const installedVariant: 'cpu' | 'cuda' | undefined = fasterStatus?.variant;
   // GPU 包仅 Win/Linux 提供；其余平台强制 cpu。
@@ -680,6 +774,35 @@ const EngineModelTab: React.FC = () => {
         </Badge>
       );
     }
+    if (engine === 'qwenGpu') {
+      if (qwenGpuInstalling) {
+        return (
+          <Badge variant="secondary" className="shrink-0">
+            {t('engines.qwenGpu.installing')}
+          </Badge>
+        );
+      }
+      if (qwenGpuRuntimeInstalled && qwenGpuModelsReady) return readyBadge;
+      if (qwenGpuRuntimeInstalled) {
+        return (
+          <Badge variant="outline" className="border-primary/40 text-primary">
+            {t('engines.qwenGpu.needsModels')}
+          </Badge>
+        );
+      }
+      if (qwenGpuStatus?.platformSupport?.supported === false) {
+        return (
+          <Badge variant="outline" className="shrink-0 text-muted-foreground">
+            {t('engines.qwenGpu.unsupportedBadge')}
+          </Badge>
+        );
+      }
+      return (
+        <Badge variant="outline" className="shrink-0 text-muted-foreground">
+          {t('engines.qwenGpu.notInstalled')}
+        </Badge>
+      );
+    }
     if (engine === 'localCli') {
       return localCliReady ? (
         <Badge variant="secondary">{t('engines.cloud.configured')}</Badge>
@@ -709,6 +832,12 @@ const EngineModelTab: React.FC = () => {
       if (isImporting || isDownloading || showVerifying) return 'downloading';
       if (fasterInstalled) return 'ready';
       if (fasterBroken) return 'error';
+      return 'pending';
+    }
+    if (view === 'qwenGpu') {
+      if (qwenGpuInstalling) return 'downloading';
+      if (qwenGpuRuntimeInstalled && qwenGpuModelsReady) return 'ready';
+      if (qwenGpuRuntimeProgress?.status === 'error') return 'error';
       return 'pending';
     }
     if (view === 'localCli') return localCliReady ? 'ready' : 'pending';
@@ -855,6 +984,29 @@ const EngineModelTab: React.FC = () => {
       if (!engineSettings.persistence.loaded) return null;
       return <FasterWhisperPanel {...fasterWhisperPanelProps} />;
     }
+    if (effectiveLocalView === 'qwenGpu') {
+      if (!engineSettings.persistence.loaded) return null;
+      return (
+        <QwenGpuPanel
+          status={qwenGpuStatus?.runtimeStatus || engineStatuses.qwenGpu}
+          runtimeInstalled={qwenGpuRuntimeInstalled}
+          isInstalling={qwenGpuInstalling}
+          installProgress={qwenGpuRuntimeProgress}
+          taskBusy={taskBusy || !statusLoaded || engineOperation.busy}
+          device={qwenGpuDevice}
+          dtype={qwenGpuDtype}
+          gpuName={qwenGpuStatus?.gpuName}
+          cudaAvailable={qwenGpuStatus?.cudaAvailable}
+          platformSupport={qwenGpuStatus?.platformSupport}
+          nvidiaSupported={nvidiaSupported}
+          onInstall={handleQwenGpuInstallRuntime}
+          onCancelInstall={handleQwenGpuCancelRuntime}
+          onUninstall={() => setShowQwenGpuUninstallConfirm(true)}
+          onDeviceChange={handleQwenGpuDeviceChange}
+          onDtypeChange={handleQwenGpuDtypeChange}
+        />
+      );
+    }
     if (effectiveLocalView === 'sherpa') {
       return (
         <SherpaEngineGroupPanel
@@ -941,7 +1093,9 @@ const EngineModelTab: React.FC = () => {
           engineSettings.persistence.isDirty ||
           (!activeCloudView &&
             !isOverview &&
-            ['localCli', 'fasterWhisper'].includes(effectiveLocalView))) && (
+            ['localCli', 'fasterWhisper', 'qwenGpu'].includes(
+              effectiveLocalView,
+            ))) && (
           <SettingsPersistenceStatus state={engineSettings.persistence} />
         )}
         <div className="grid flex-1 min-h-0 grid-cols-1 gap-2.5 md:grid-cols-[248px_minmax(0,1fr)]">
@@ -1255,6 +1409,35 @@ const EngineModelTab: React.FC = () => {
             >
               <Trash2 className="h-4 w-4" />
               {t('engines.fasterWhisper.uninstall')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={showQwenGpuUninstallConfirm}
+        onOpenChange={setShowQwenGpuUninstallConfirm}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('engines.qwenGpu.uninstall')}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('engines.qwenGpu.uninstallConfirm')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="gap-1.5">
+              <X className="h-4 w-4" />
+              {commonT('cancel')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={handleQwenGpuUninstallRuntime}
+            >
+              <Trash2 className="h-4 w-4" />
+              {t('engines.qwenGpu.uninstall')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

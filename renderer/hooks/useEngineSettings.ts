@@ -6,6 +6,8 @@ import { useSettingsPersistence } from './useSettingsPersistence';
 const defaults = {
   fasterWhisperDevice: 'auto' as 'auto' | 'cpu' | 'cuda',
   fasterWhisperComputeType: 'auto',
+  qwenGpuDevice: 'cuda' as 'cuda' | 'auto' | 'cpu',
+  qwenGpuDtype: 'bfloat16' as 'auto' | 'bfloat16' | 'float16' | 'float32',
   whisperCommand: '',
   useLocalWhisper: false,
 };

@@ -102,6 +102,7 @@ function run(): void {
   const expectedSubpaths: Record<StorageKind, string[]> = {
     ggml: ['whisper-models'],
     ct2: ['faster-whisper-models'],
+    qwenGpu: ['models', 'qwen-gpu'],
     funasr: ['models', 'funasr'],
     qwen: ['models', 'qwen'],
     firered: ['models', 'firered'],
