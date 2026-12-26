@@ -4,6 +4,7 @@ import {
   removeChineseSubtitlePunctuation,
 } from '../chineseConvert';
 import { stripSpeakerLabelPrefix } from '../speakerDiarization/alignment';
+import { renderBilingualCueText } from '../subtitleLayout';
 
 /** Rendering choices are applied to delivery copies, after paid translation. */
 export function renderTranslationDelivery(
@@ -32,12 +33,11 @@ export function renderTranslationDelivery(
     )
       sourceText = removeChineseSubtitlePunctuation(sourceText);
     bilingual.push({ source: sourceText, target: targetText });
-    const text =
-      config.translateContent === 'sourceAndTranslate'
-        ? `${sourceText}\n${targetText}`
-        : config.translateContent === 'translateAndSource'
-          ? `${targetText}\n${sourceText}`
-          : targetText;
+    const text = renderBilingualCueText(
+      sourceText,
+      targetText,
+      config.translateContent,
+    );
     return { ...cue, text: prefix + text };
   });
   return { content: serializeSubtitleCues(cues, 'srt'), bilingual };
