@@ -9,7 +9,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { Check, Info } from 'lucide-react';
+import { Check, Info, Star } from 'lucide-react';
+import {
+  formatHardwareBasisText,
+  recommendLocalCliModel,
+  type HardwareProfile,
+} from 'lib/hardwareRecommendation';
 
 interface LocalCliPanelProps {
   whisperCommand: string;
@@ -17,6 +22,8 @@ interface LocalCliPanelProps {
   onSave: () => void;
   enabled: boolean;
   onToggleEnabled: (value: boolean) => void;
+  hardwareProfile?: HardwareProfile;
+  hardwareLoaded?: boolean;
 }
 
 const LocalCliPanel: React.FC<LocalCliPanelProps> = ({
@@ -25,13 +32,33 @@ const LocalCliPanel: React.FC<LocalCliPanelProps> = ({
   onSave,
   enabled,
   onToggleEnabled,
+  hardwareProfile,
+  hardwareLoaded = false,
 }) => {
   const { t } = useTranslation('resources');
+  const { t: modelsT } = useTranslation('modelsControl');
+  const recModel = hardwareProfile
+    ? recommendLocalCliModel(hardwareProfile)
+    : null;
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
         {t('engines.localCli.desc')}
       </p>
+
+      {hardwareProfile && hardwareLoaded && recModel && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary/5 p-3">
+          <Star className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <div className="min-w-0">
+            <p className="text-xs font-medium">
+              {t('engines.hardwareRec.localCliTitle', { model: recModel })}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {formatHardwareBasisText(hardwareProfile, modelsT)}
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="flex items-center justify-between gap-3 rounded-lg bg-card p-3">
         <div className="min-w-0">

@@ -42,7 +42,11 @@ import EngineOverviewPanel from '@/components/resources/engines/EngineOverviewPa
 import EngineIcon from '@/components/resources/engines/EngineIcon';
 import ProviderBrandIcon from '@/components/ProviderBrandIcon';
 import { Panel, PanelHeader } from '@/components/ui/panel';
-import { LayoutGrid } from 'lucide-react';
+import { LayoutGrid, Star } from 'lucide-react';
+import {
+  buildHardwareProfile,
+  recommendLocalEngine,
+} from 'lib/hardwareRecommendation';
 import ModelLibrarySection from '@/components/resources/ModelLibrarySection';
 import { type DownloadSourceConfig } from '@/components/resources/engines/DownloadSourcePopover';
 import { resolveModelDownloadUrl } from 'lib/resolveModelDownloadUrl';
@@ -64,7 +68,7 @@ import {
   readPersistedDownloadSource,
   persistDownloadSource,
 } from '@/components/settings/gpu/gpuDownloadUtils';
-import type { DownloadSource } from '../../../types/addon';
+import type { DownloadSource, GpuEnvironment } from '../../../types/addon';
 import type {
   EngineStatus,
   PyEngineDownloadProgress,
@@ -142,6 +146,8 @@ const EngineModelTab: React.FC = () => {
   >('fasterWhisperVariant', 'cpu', (v) => v === 'cpu' || v === 'cuda');
   // 是否检测到可用的 NVIDIA(CUDA) 显卡（用于 GPU 选项的「推荐」标记/提示）。
   const [nvidiaSupported, setNvidiaSupported] = useState(false);
+  const [gpuEnv, setGpuEnv] = useState<GpuEnvironment | null>(null);
+  const [gpuEnvLoaded, setGpuEnvLoaded] = useState(false);
   const [downloadProgress, setDownloadProgress] =
     useState<PyEngineDownloadProgress | null>(null);
   const [showUninstallConfirm, setShowUninstallConfirm] = useState(false);
@@ -226,8 +232,12 @@ const EngineModelTab: React.FC = () => {
         if (token !== statusEpoch.current) return;
         if (env?.platform) setPlatform(env.platform);
         setNvidiaSupported(!!env?.nvidia?.gpuSupport?.supported);
+        setGpuEnv(env ?? null);
+        setGpuEnvLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (token === statusEpoch.current) setGpuEnvLoaded(true);
+      });
     try {
       const [statuses, progress, taskStatus, fr, qr, frr, pr] =
         await Promise.all([
@@ -810,6 +820,15 @@ const EngineModelTab: React.FC = () => {
     }
   };
 
+  const hardwareProfile = useMemo(
+    () => buildHardwareProfile(systemInfo.totalMemoryGB, gpuEnv),
+    [systemInfo.totalMemoryGB, gpuEnv],
+  );
+  const hardwareLoaded = systemInfoLoaded && gpuEnvLoaded;
+  const recommendedEngineViewId = hardwareLoaded
+    ? recommendLocalEngine(hardwareProfile).viewId
+    : null;
+
   // 总览数据：本地就绪数 / 云配置数 / 起步路径就绪态
   const localReadyCount = LOCAL_ENGINE_VIEWS.filter(
     (v) => engineTone(v) === 'ready',
@@ -836,6 +855,8 @@ const EngineModelTab: React.FC = () => {
           builtinReady={(systemInfo.modelsInstalled?.length ?? 0) > 0}
           firstCloudViewId={firstCloudViewId}
           anyCloudConfigured={cloudConfiguredCount > 0}
+          hardwareProfile={hardwareProfile}
+          hardwareLoaded={hardwareLoaded}
           onOpenView={(viewId) => setSelectedView(viewId as EngineView)}
         />
       );
@@ -862,6 +883,8 @@ const EngineModelTab: React.FC = () => {
           families={sherpaFamilies}
           systemInfo={systemInfo}
           systemInfoLoaded={systemInfoLoaded}
+          hardwareProfile={hardwareProfile}
+          hardwareLoaded={hardwareLoaded}
           globalDownloading={globalDownloading}
           onUpdate={handleResourcesUpdate}
         />
@@ -878,6 +901,8 @@ const EngineModelTab: React.FC = () => {
           onSave={handleSaveWhisperCommand}
           enabled={localCliEnabled}
           onToggleEnabled={handleToggleLocalCli}
+          hardwareProfile={hardwareProfile}
+          hardwareLoaded={hardwareLoaded}
         />
       );
     }
@@ -1019,6 +1044,12 @@ const EngineModelTab: React.FC = () => {
                         <span className="min-w-0 truncate">
                           {engineName(id)}
                         </span>
+                        {recommendedEngineViewId === id && (
+                          <Badge className="shrink-0 px-1 py-0 text-[10px]">
+                            <Star className="mr-0.5 h-2.5 w-2.5" />
+                            {t('engines.hardwareRec.badge')}
+                          </Badge>
+                        )}
                         <span className="ml-auto flex shrink-0">
                           <StatusDot tone={tone} label={statusLabel(tone)} />
                         </span>
@@ -1161,6 +1192,8 @@ const EngineModelTab: React.FC = () => {
                       engine={effectiveLocalView}
                       systemInfo={systemInfo}
                       systemInfoLoaded={systemInfoLoaded}
+                      hardwareProfile={hardwareProfile}
+                      hardwareLoaded={hardwareLoaded}
                       globalDownloading={globalDownloading}
                       onUpdate={handleResourcesUpdate}
                     />

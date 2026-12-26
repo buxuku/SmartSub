@@ -62,6 +62,11 @@
   "recommendedHero": "Recommended for this computer: {{model}}",
   "recommendedBasis": "Based on {{memory}}GB RAM",
   "recommendedBasisWithGpu": "Based on {{memory}}GB RAM · GPU acceleration available",
+  "recommendedBasisFull": "Based on {{gpu}} ({{vram}}GB VRAM) · {{memory}}GB RAM",
+  "recommendedBasisApple": "Based on {{gpu}} ({{memory}}GB unified memory)",
+  "recommendedBasisGpuNoVram": "Based on {{gpu}} · {{memory}}GB RAM",
+  "recommendedBasisCpu": "Based on CPU mode · {{memory}}GB RAM",
+  "recommendedLocalCliHint": "{{basis}} · Recommended CLI flag: --model {{model}}",
   "oneClickDownload": "Download ({{size}})",
   "alreadyInstalled": "Installed and ready",
   "tier": {
