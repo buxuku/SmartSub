@@ -30,6 +30,7 @@ interface TaskControlsProps {
   autoStart?: boolean;
   ready?: boolean;
   allowRetry?: boolean;
+  preferStartLabel?: boolean;
   beforeStart?: () => Promise<boolean>;
   /**
    * 开始前是否允许询问「使用内封字幕还是语音识别」。配置已固定的任务（只读快照页）
@@ -53,6 +54,7 @@ const TaskControls = ({
   autoStart,
   ready = true,
   allowRetry = true,
+  preferStartLabel = false,
   beforeStart,
   promptEmbeddedSubtitles = true,
 }: TaskControlsProps) => {
@@ -333,7 +335,7 @@ const TaskControls = ({
           disabled={!files.length || starting || !ready}
         >
           <Play className="h-4 w-4" />
-          {currentRunRef.current
+          {currentRunRef.current && !preferStartLabel
             ? t('tasks:processing.processAgain')
             : taskStatus === 'cancelled'
               ? t('home:restartTask')
