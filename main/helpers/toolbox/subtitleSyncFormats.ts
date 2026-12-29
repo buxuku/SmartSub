@@ -33,7 +33,7 @@ function retimeVtt(
 
   for (let i = 0; i < lines.length; ) {
     const start = i;
-    while (i < lines.length && lines[i].trim()) i += 2;
+    while (i < lines.length && lines[i] !== '') i += 2;
     const end = i;
     i += 2;
     if (start === end) continue;
@@ -89,12 +89,17 @@ function retimeVtt(
             ? tag
             : `<${formatVttTimeLike(mapped, match[1])}>`;
         });
-        if (!payload.trim()) {
+        if (payload === '') {
           // A blank line would end the cue early, so remove a marker-only line.
           lines[line] = '';
           if (line + 1 < lines.length) lines[line + 1] = '';
         } else {
-          lines[line] = payload;
+          // Removing timestamp tags can join '-' and '>' into a forbidden cue arrow.
+          // Escape it only in rewritten payloads, never in timing or metadata lines.
+          lines[line] =
+            payload === lines[line]
+              ? payload
+              : payload.replace(/-->/g, '--&gt;');
         }
       }
     }

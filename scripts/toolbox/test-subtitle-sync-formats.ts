@@ -161,10 +161,98 @@ async function testVttInlineTimestamps(dir: string) {
   );
 }
 
+async function testVttPayloadBoundaries(dir: string) {
+  const makeVtt = (start: string, end: string, payload: string) =>
+    ['WEBVTT', '', `${start} --> ${end}`, payload, ''].join('\r\n');
+
+  const cases = [
+    {
+      name: 'whitespace payload lines',
+      offsetMs: 5000,
+      input:
+        makeVtt(
+          '00:01.000',
+          '00:04.000',
+          'A<00:01.500>B\r\n   \r\n\u00A0\r\nC<00:02.000>D',
+        ) + '\r\n00:05.000 --> 00:08.000\r\nE<00:06.000>F\r\n',
+      expected:
+        makeVtt(
+          '00:06.000',
+          '00:09.000',
+          'A<00:06.500>B\r\n   \r\n\u00A0\r\nC<00:07.000>D',
+        ) + '\r\n00:10.000 --> 00:13.000\r\nE<00:11.000>F\r\n',
+      count: 2,
+    },
+    {
+      name: 'single removed marker',
+      offsetMs: -2000,
+      input: makeVtt(
+        '00:01.000',
+        '00:04.000',
+        'one --<00:02.000>> two<00:03.000> last',
+      ),
+      expected: makeVtt(
+        '00:00.000',
+        '00:02.000',
+        'one --&gt; two<00:01.000> last',
+      ),
+      count: 1,
+    },
+    {
+      name: 'adjacent removed markers and marker-only line',
+      offsetMs: -2000,
+      input: makeVtt(
+        '00:01.000',
+        '00:04.000',
+        '<00:01.100>\r\n    <00:01.200>\r\none --<00:01.500><00:02.000>> two<00:03.000> last',
+      ),
+      expected: makeVtt(
+        '00:00.000',
+        '00:02.000',
+        '    \r\none --&gt; two<00:01.000> last',
+      ),
+      count: 1,
+    },
+  ];
+
+  for (const [
+    i,
+    { name, offsetMs, input, expected, count },
+  ] of cases.entries()) {
+    const filePath = path.join(dir, `payload-boundary-${i}.vtt`);
+    await fs.writeFile(filePath, input);
+    const unchanged = await executeSubtitleSync({
+      filePath,
+      mode: 'offset',
+      offsetMs: 0,
+    });
+    assert.ok(unchanged.success, unchanged.error);
+    assert.equal(unchanged.cuesCount, count);
+    assert.deepStrictEqual(
+      await fs.readFile(unchanged.outputPath),
+      Buffer.from(input),
+    );
+    const result = await executeSubtitleSync({
+      filePath,
+      mode: 'offset',
+      offsetMs,
+    });
+    assert.ok(result.success, result.error);
+    assert.equal(result.cuesCount, count);
+    assert.deepStrictEqual(
+      await fs.readFile(result.outputPath),
+      Buffer.from(expected),
+      name,
+    );
+    assert.deepStrictEqual(await fs.readFile(filePath), Buffer.from(input));
+  }
+}
+
 async function runTests() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'smartsub-sync-format-'));
   try {
     await testVttInlineTimestamps(dir);
+    await testVttPayloadBoundaries(dir);
 
     const cases = [
       {
