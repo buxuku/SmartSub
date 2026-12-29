@@ -53,3 +53,54 @@ export async function commitStagedDirectory(
     }
   }
 }
+
+/**
+ * 只提交本次下载的文件。不能整体替换用户目录，里面可能还放着其它模型。
+ * 备份独立于下载临时目录，恢复失败时必须保留，以便手动找回。
+ */
+export function commitStagedFiles(
+  stagedDir: string,
+  destDir: string,
+  names: readonly string[],
+): void {
+  if (!fs.lstatSync(destDir).isDirectory()) {
+    throw new Error('Cannot install into a linked model directory');
+  }
+  const plan = names.map((name) => {
+    const dest = path.join(destDir, name);
+    const old = fs.lstatSync(dest, { throwIfNoEntry: false });
+    if (old && !old.isFile() && !old.isSymbolicLink()) {
+      throw new Error(`Not a model file: ${dest}`);
+    }
+    return { name, dest, old };
+  });
+  if (!plan.length) return;
+
+  const backup = fs.mkdtempSync(path.join(destDir, '.backup-'));
+  const undo: Array<() => void> = [];
+  try {
+    for (const { name, dest, old } of plan) {
+      const src = path.join(stagedDir, name);
+      if (old) {
+        const saved = path.join(backup, name);
+        fs.renameSync(dest, saved);
+        undo.push(() => fs.renameSync(saved, dest));
+      }
+      fs.renameSync(src, dest);
+      if (!old) undo.push(() => fs.renameSync(dest, src));
+    }
+  } catch (error) {
+    let failed = false;
+    for (const restore of undo.reverse()) {
+      try {
+        restore();
+      } catch {
+        failed = true;
+      }
+    }
+    if (failed) throw new Error(`Model rollback failed. Backup: ${backup}`);
+    fs.rmdirSync(backup);
+    throw error;
+  }
+  fs.rmSync(backup, { recursive: true, force: true });
+}

@@ -1,8 +1,8 @@
 import { BrowserWindow } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import * as https from 'https';
-import * as http from 'http';
+import { commitStagedFiles } from './download/atomicDirectoryInstall';
+import { fetchJson } from './download/fetchJson';
 import { logMessage } from './storeManager';
 import type { ModelDownloadProgress } from './modelDownloader';
 import {
@@ -16,6 +16,9 @@ import {
   downloadFileParallel,
   RangeNotSupportedError,
 } from './download/parallelDownloader';
+import { downloadFileSingle } from './download/singleFileDownloader';
+import { assertFileSize } from './download/resumeIntegrity';
+import { validateModelLayout } from './modelImport';
 import { getHfHosts } from './config/downloadConfig';
 
 interface HfTreeEntry {
@@ -23,8 +26,6 @@ interface HfTreeEntry {
   type: 'file' | 'directory';
   size?: number;
 }
-
-const CONNECT_TIMEOUT = 30_000;
 
 /** 进度 key：funasr:<modelId>，与 ct2:<id> 同构，渲染层按前缀路由。 */
 export function getFunasrProgressKey(id: FunasrModelId): string {
@@ -34,49 +35,6 @@ export function getFunasrProgressKey(id: FunasrModelId): string {
 /** 镜像优先：hf-mirror.com（国内快）→ huggingface.co。base（含协议）取自可配置端点。 */
 function getHosts(source?: string): string[] {
   return getHfHosts(source);
-}
-
-function resolveRedirectUrl(currentUrl: string, location: string): string {
-  return new URL(location, currentUrl).href;
-}
-
-function fetchJson<T>(url: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const protocol = parsed.protocol === 'https:' ? https : http;
-    const request = protocol.get(
-      url,
-      { headers: { 'User-Agent': 'SmartSub-Electron' } },
-      (response) => {
-        if (
-          response.statusCode &&
-          response.statusCode >= 300 &&
-          response.statusCode < 400 &&
-          response.headers.location
-        ) {
-          fetchJson<T>(resolveRedirectUrl(url, response.headers.location))
-            .then(resolve)
-            .catch(reject);
-          return;
-        }
-        if (!response.statusCode || response.statusCode >= 400) {
-          reject(new Error(`HTTP Error: ${response.statusCode}`));
-          return;
-        }
-        const chunks: Buffer[] = [];
-        response.on('data', (c) => chunks.push(c));
-        response.on('end', () => {
-          try {
-            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as T);
-          } catch (e) {
-            reject(e);
-          }
-        });
-      },
-    );
-    request.on('error', reject);
-    request.setTimeout(CONNECT_TIMEOUT);
-  });
 }
 
 export class FunasrModelDownloader {
@@ -138,27 +96,72 @@ export class FunasrModelDownloader {
   }
 
   async download(id: FunasrModelId, source?: string): Promise<boolean> {
-    if (isFunasrModelInstalled(id)) return true;
     const spec = FUNASR_MODELS[id];
     const destDir = getFunasrModelDir(id);
+    const installed = isFunasrModelInstalled(id);
+    const linked = fs.lstatSync(destDir).isSymbolicLink();
+    if (
+      installed &&
+      (spec.files ||
+        linked ||
+        spec.requiredFiles.some((f) =>
+          fs.lstatSync(path.join(destDir, f)).isSymbolicLink(),
+        ))
+    )
+      return true;
+    if (linked) throw new Error('Cannot install into a linked model directory');
+
+    // 手动重试可能要修复旧版遗留的非空短文件。仅在下载期间另一个实例
+    // 已经完成安装时跳过替换，否则仍按远端清单逐项核对。
+    const snapshot = () =>
+      JSON.stringify(
+        spec.requiredFiles.map((name) => {
+          const file = fs.statSync(path.join(destDir, name), {
+            throwIfNoEntry: false,
+          });
+          return file && [file.ino, file.size, file.mtimeMs, file.ctimeMs];
+        }),
+      );
+    const initial = installed ? snapshot() : undefined;
+    const installedElsewhere = () =>
+      isFunasrModelInstalled(id) && (!initial || initial !== snapshot());
+
     const key = getFunasrProgressKey(id);
     this.currentKey = key;
     this.abortController = new AbortController();
+    const { signal } = this.abortController;
+    const headers = { 'User-Agent': 'SmartSub-Electron' };
 
     // files 模式（silero-vad）：按候选 URL 顺序下单个小文件。
     if (spec.files && spec.files.length > 0) {
       return this.downloadFilesMode(id, spec, destDir, key);
     }
 
+    const complete = () => {
+      this.progress = {
+        ...this.progress,
+        status: 'completed',
+        progress: 100,
+        downloaded: this.progress.total,
+        error: undefined,
+      };
+      this.sendFinal(key, 1);
+      this.currentKey = null;
+      return true;
+    };
     let lastError: unknown = null;
     for (const base of getHosts(source)) {
+      let committing = false;
       try {
+        if (installedElsewhere()) return complete();
         const info = await fetchJson<{ sha?: string }>(
           `${base}/api/models/${spec.repo}`,
+          { signal, headers },
         );
         const revision = info.sha || 'main';
         const tree = await fetchJson<HfTreeEntry[]>(
           `${base}/api/models/${spec.repo}/tree/${revision}?recursive=true`,
+          { signal, headers },
         );
         const files = tree.filter(
           (e) =>
@@ -168,7 +171,9 @@ export class FunasrModelDownloader {
             (e.size ?? 0) > 0 &&
             (!spec.keepFiles || spec.keepFiles.includes(e.path)),
         );
-        if (files.length === 0) throw new Error('empty tree');
+        if (!spec.requiredFiles.every((p) => files.some((f) => f.path === p))) {
+          throw new Error('incomplete model tree');
+        }
 
         const total = files.reduce((s, f) => s + (f.size ?? 0), 0);
         let downloaded = 0;
@@ -180,43 +185,58 @@ export class FunasrModelDownloader {
           error: undefined,
         });
 
-        for (const f of files) {
-          const dest = path.join(destDir, f.path);
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          if (
-            fs.existsSync(dest) &&
-            fs.statSync(dest).size === (f.size ?? -1)
-          ) {
+        // 先校验整批文件再替换，避免镜像的短响应或取消操作留下“已安装”的残缺模型。
+        if (installedElsewhere()) return complete();
+        if (!fs.lstatSync(destDir).isDirectory())
+          throw new Error('Cannot install into a linked model directory');
+        const pending: string[] = [];
+        const staging = fs.mkdtempSync(path.join(destDir, '.download-'));
+        try {
+          for (const f of files) {
+            const dest = path.join(destDir, f.path);
+            if (
+              !validateModelLayout(destDir, [f.path], { followSymlinks: true })
+                .ok ||
+              fs.statSync(dest).size !== f.size
+            ) {
+              const destPath = path.join(staging, f.path);
+              const url = `${base}/${spec.repo}/resolve/${revision}/${f.path}`;
+              const options = {
+                url,
+                destPath,
+                signal,
+                headers,
+                onProgress: (bytes: number) =>
+                  this.update({ downloaded: downloaded + bytes, total }),
+              };
+              try {
+                await downloadFileParallel({
+                  ...options,
+                  log: (m, l) => logMessage(m, l),
+                });
+              } catch (error) {
+                if (!(error instanceof RangeNotSupportedError)) throw error;
+                await downloadFileSingle(options);
+              }
+              assertFileSize(destPath, f.size ?? 0, f.path);
+              if (!validateModelLayout(staging, [f.path]).ok) {
+                throw new Error(`invalid model file: ${f.path}`);
+              }
+              pending.push(f.path);
+            }
             downloaded += f.size ?? 0;
             this.update({ downloaded });
-            continue;
           }
-          const url = `${base}/${spec.repo}/resolve/${revision}/${f.path}`;
-          try {
-            await downloadFileParallel({
-              url,
-              destPath: dest,
-              signal: this.abortController?.signal,
-              headers: { 'User-Agent': 'SmartSub-Electron' },
-              onProgress: (thisFile) =>
-                this.update({ downloaded: downloaded + thisFile, total }),
-              log: (m, l) => logMessage(m, l),
-            });
-          } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            if (msg === 'Download cancelled') throw error;
-            if (error instanceof RangeNotSupportedError) {
-              await this.downloadSingle(
-                url,
-                dest,
-                this.abortController?.signal,
-              );
-            } else {
-              throw error;
-            }
-          }
-          downloaded += f.size ?? 0;
-          this.update({ downloaded });
+          if (signal.aborted) throw new Error('Download cancelled');
+          if (installedElsewhere()) return complete();
+          committing = true;
+          commitStagedFiles(staging, destDir, pending);
+        } finally {
+          await fs.promises.rm(staging, {
+            recursive: true,
+            force: true,
+            maxRetries: 3,
+          });
         }
 
         // 全部下完后校验关键文件齐全。
@@ -225,17 +245,8 @@ export class FunasrModelDownloader {
             `download finished but required files missing for ${id}: ${spec.requiredFiles.join(', ')}`,
           );
         }
-        this.progress = {
-          ...this.progress,
-          status: 'completed',
-          progress: 100,
-          downloaded: total,
-          total,
-        };
-        this.sendFinal(key, 1);
-        this.currentKey = null;
         logMessage(`funasr model ${id} downloaded from ${base}`, 'info');
-        return true;
+        return complete();
       } catch (error) {
         lastError = error;
         const msg = error instanceof Error ? error.message : String(error);
@@ -245,6 +256,8 @@ export class FunasrModelDownloader {
           this.currentKey = null;
           throw error;
         }
+        if (committing) break;
+        if (installedElsewhere()) return complete();
         logMessage(`funasr model ${id} from ${base} failed: ${msg}`, 'warning');
       }
     }
@@ -303,11 +316,12 @@ export class FunasrModelDownloader {
           }
           if (error instanceof RangeNotSupportedError) {
             try {
-              await this.downloadSingle(
+              await downloadFileSingle({
                 url,
-                dest,
-                this.abortController?.signal,
-              );
+                destPath: dest,
+                signal: this.abortController?.signal,
+                headers: { 'User-Agent': 'SmartSub-Electron' },
+              });
               ok = true;
               break;
             } catch (e2) {
@@ -355,57 +369,6 @@ export class FunasrModelDownloader {
         this.progress,
       );
     }
-  }
-
-  private downloadSingle(
-    url: string,
-    destPath: string,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const parsed = new URL(url);
-      const protocol = parsed.protocol === 'https:' ? https : http;
-      const onAbort = () => {
-        req.destroy();
-        reject(new Error('Download cancelled'));
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      const req = protocol.get(
-        url,
-        { headers: { 'User-Agent': 'SmartSub-Electron' } },
-        (response) => {
-          if (
-            response.statusCode &&
-            response.statusCode >= 300 &&
-            response.statusCode < 400 &&
-            response.headers.location
-          ) {
-            signal?.removeEventListener('abort', onAbort);
-            this.downloadSingle(
-              resolveRedirectUrl(url, response.headers.location),
-              destPath,
-              signal,
-            )
-              .then(resolve)
-              .catch(reject);
-            return;
-          }
-          if (!response.statusCode || response.statusCode >= 400) {
-            reject(new Error(`HTTP Error: ${response.statusCode}`));
-            return;
-          }
-          const out = fs.createWriteStream(destPath, { flags: 'w' });
-          response.pipe(out);
-          out.on('finish', () => {
-            signal?.removeEventListener('abort', onAbort);
-            resolve();
-          });
-          out.on('error', reject);
-        },
-      );
-      req.on('error', reject);
-      req.setTimeout(CONNECT_TIMEOUT);
-    });
   }
 }
 

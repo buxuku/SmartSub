@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { app } from 'electron';
 import { getDownloadEndpoints } from './config/downloadConfig';
-import { resolveBundledVadPath } from './modelImport';
+import { resolveBundledVadPath, validateModelLayout } from './modelImport';
 import { resolveModelRoot } from './storagePaths';
 
 /** funasr 模型根目录：单独覆盖 > 统一存储目录 > userData/models/funasr */
@@ -110,9 +110,10 @@ export function getFunasrModelDir(id: FunasrModelId): string {
 
 export function isFunasrModelInstalled(id: FunasrModelId): boolean {
   const dir = path.join(getFunasrModelsRoot(), FUNASR_MODELS[id].dirName);
-  return FUNASR_MODELS[id].requiredFiles.every((f) =>
-    fs.existsSync(path.join(dir, f)),
-  );
+  // 已安装目录可以链接到本地共享模型缓存。
+  return validateModelLayout(dir, FUNASR_MODELS[id].requiredFiles, {
+    followSymlinks: true,
+  }).ok;
 }
 
 /**

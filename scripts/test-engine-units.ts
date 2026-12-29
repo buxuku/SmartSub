@@ -113,7 +113,10 @@ import {
   prepareDownloadTarget,
   validateDownloadResponse,
 } from '../main/helpers/download/resumeIntegrity';
-import { commitStagedDirectory } from '../main/helpers/download/atomicDirectoryInstall';
+import {
+  commitStagedDirectory,
+  commitStagedFiles,
+} from '../main/helpers/download/atomicDirectoryInstall';
 import { DownloadSessionTracker } from '../main/helpers/download/downloadSession';
 import {
   downloadFileSingle,
@@ -2135,6 +2138,32 @@ eq(
     true,
     'import: present nested file -> ok',
   );
+  const required = FUNASR_MODELS['sensevoice-small'].requiredFiles;
+  const weights = nodePath.join(tmp, 'model.int8.onnx');
+  fs.writeFileSync(weights, '');
+  eq(
+    validateModelLayout(tmp, required, { followSymlinks: true }).missing,
+    ['model.int8.onnx'],
+    'funasr: empty weights are not installed',
+  );
+  fs.writeFileSync(
+    weights,
+    'version https://git-lfs.github.com/spec/v1\n' +
+      'oid sha256:' +
+      'a'.repeat(64) +
+      '\nsize 12345\n',
+  );
+  eq(
+    validateModelLayout(tmp, required).missing,
+    ['model.int8.onnx'],
+    'funasr: reject unmaterialized Git LFS weights on folder import',
+  );
+  fs.writeFileSync(weights, 'small fixture');
+  eq(
+    validateModelLayout(tmp, required, { followSymlinks: true }).ok,
+    true,
+    'funasr: no fixed model size requirement',
+  );
   fs.writeFileSync(nodePath.join(tmp, 'empty.onnx'), '');
   fs.mkdirSync(nodePath.join(tmp, 'directory.onnx'));
   eq(
@@ -2149,6 +2178,48 @@ eq(
     ]).missing,
     ['decoder.int8.onnx'],
     'import: exact-size validation reports wrong-sized files',
+  );
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// --- FunASR 安装：第二个文件提交失败后，归还原文件并保留其它数据 ---
+{
+  const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'funasr-install-'));
+  const stage = fs.mkdtempSync(nodePath.join(tmp, '.download-'));
+  const names = FUNASR_MODELS['sensevoice-small'].requiredFiles;
+  const model = nodePath.join(tmp, names[0]);
+  const tokens = nodePath.join(tmp, names[1]);
+  fs.writeFileSync(model, 'old');
+  fs.writeFileSync(tokens, 'old tokens');
+  fs.writeFileSync(nodePath.join(tmp, 'notes'), 'mine');
+  fs.writeFileSync(nodePath.join(stage, names[0]), 'new');
+  let rejected = false;
+  try {
+    // 第二个文件在校验后丢失，模拟提交期间的 I/O 失败。
+    commitStagedFiles(stage, tmp, names);
+  } catch {
+    rejected = true;
+  }
+  eq(rejected, true, 'funasr: failed second rename rejects installation');
+  eq(fs.readFileSync(model, 'utf8'), 'old', 'funasr: restore previous weights');
+  eq(
+    fs.readFileSync(tokens, 'utf8'),
+    'old tokens',
+    'funasr: restore vocabulary',
+  );
+  eq(
+    fs.readFileSync(nodePath.join(tmp, 'notes'), 'utf8'),
+    'mine',
+    'funasr: keep unrelated files',
+  );
+  fs.writeFileSync(nodePath.join(stage, names[0]), 'new');
+  fs.writeFileSync(nodePath.join(stage, names[1]), 'symbols');
+  commitStagedFiles(stage, tmp, names);
+  eq(fs.readFileSync(model, 'utf8'), 'new', 'funasr: retry commits weights');
+  eq(
+    fs.readFileSync(tokens, 'utf8'),
+    'symbols',
+    'funasr: retry commits vocabulary',
   );
   fs.rmSync(tmp, { recursive: true, force: true });
 }
