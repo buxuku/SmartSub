@@ -1084,18 +1084,33 @@ test('task refinement sends saved custom parameters in both passes', async () =>
   const server = await startServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    const { model, messages, temperature } = JSON.parse(body);
+    const { model, messages, temperature, stream } = JSON.parse(body);
     const pass = messages.some((message) =>
       message.content.includes('subtitle segmentation expert'),
     )
       ? 'segmentation'
       : 'correction';
-    requests.push([pass, model, req.headers['x-fixture'], temperature]);
-    answerWith(
+    requests.push([pass, model, req.headers['x-fixture'], temperature, stream]);
+    const answer =
       pass === 'segmentation'
         ? transcript
-        : JSON.stringify({ 1: { src: transcript, tr: `${transcript}.` } }),
-    )(req, res);
+        : JSON.stringify({ 1: { src: transcript, tr: `${transcript}.` } });
+    if (stream) {
+      res.setHeader('content-type', 'text/event-stream');
+      res.end(
+        `data: ${JSON.stringify({
+          id: 'chatcmpl-test',
+          object: 'chat.completion.chunk',
+          created: 0,
+          model,
+          choices: [
+            { index: 0, delta: { content: answer }, finish_reason: null },
+          ],
+        })}\n\ndata: [DONE]\n\n`,
+      );
+      return;
+    }
+    answerWith(answer)(req, res);
   });
   refineUserData = await fs.promises.mkdtemp(
     path.join(os.tmpdir(), 'smartsub-refine-params-'),
@@ -1120,7 +1135,7 @@ test('task refinement sends saved custom parameters in both passes', async () =>
     const save = (id, header, temperature) =>
       configurationManager.saveConfiguration(id, {
         headerParameters: { 'X-Fixture': header },
-        bodyParameters: { temperature },
+        bodyParameters: { temperature, stream: true },
         configVersion: '1.2.0',
         lastModified: 1,
       });
@@ -1173,10 +1188,19 @@ test('task refinement sends saved custom parameters in both passes', async () =>
         /The test is ready\./,
       );
       for (const pass of ['segmentation', 'correction']) {
-        expected.push([pass, fixture.id, fixture.header, fixture.temperature]);
+        expected.push([
+          pass,
+          fixture.id,
+          fixture.header,
+          fixture.temperature,
+          false,
+        ]);
       }
     }
     assert.deepEqual(requests, expected);
+    assert.equal(frozen.explicit.bodyParameters.stream, true);
+    const saved = await configurationManager.getConfiguration('explicit');
+    assert.equal(saved.bodyParameters.stream, true);
   } finally {
     refineProviders = [];
     await server.close();
