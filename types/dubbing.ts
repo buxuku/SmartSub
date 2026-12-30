@@ -459,6 +459,8 @@ export interface DubbingExportView {
 export interface BilingualCueDisplay {
   /** 交付字幕该行 trim 后的非空行 */
   lines: string[];
+  /** 双语去重后与译文共用首行的说话人前缀（含分隔空格）。 */
+  speakerPrefix?: string;
   /** 译文占据 lines[from..to) */
   from: number;
   to: number;
