@@ -5,6 +5,7 @@ const config = createJestConfig({
   testMatch: [
     '<rootDir>/renderer/**/__tests__/*.test.{ts,tsx}',
     '<rootDir>/main/service/__tests__/*.test.ts',
+    '<rootDir>/main/helpers/__tests__/bilingualDedup.test.ts',
   ],
   moduleNameMapper: {
     '^@/components/(.*)$': '<rootDir>/renderer/components/$1',

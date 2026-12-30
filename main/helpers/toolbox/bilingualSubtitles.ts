@@ -6,6 +6,12 @@
  */
 
 import fs from 'fs';
+import { bilingualContentType } from '../dubbing/bilingualScript';
+import {
+  alignSidecarCues,
+  findDubbingProofreadDataFile,
+} from '../dubbing/speakerMetadata';
+import { isBilingualDuplicate } from '../subtitleLayout';
 import {
   reserveToolboxOutput,
   toolboxOutputDirectory,
@@ -170,9 +176,26 @@ export async function splitBilingualSubtitles(
     const part1Cues: SubtitleCue[] = [];
     const part2Cues: SubtitleCue[] = [];
 
-    for (const cue of cues) {
+    // A deduplicated column may wrap. Only an owning sidecar can tell it
+    // apart from two languages; keep the legacy split for external files.
+    const sidecar = findDubbingProofreadDataFile(filePath)?.data;
+    const aligned =
+      sidecar && bilingualContentType(sidecar.meta, filePath)
+        ? alignSidecarCues(cues, sidecar.cues)
+        : [];
+    for (const [index, cue] of cues.entries()) {
+      const match = aligned[index];
+      const pair = match === undefined ? undefined : sidecar?.cues[match];
+      const singleColumn =
+        pair &&
+        isBilingualDuplicate(pair.source, pair.target) &&
+        (isBilingualDuplicate(cue.text, pair.target) ||
+          isBilingualDuplicate(
+            cue.text.replace(/^\[[^\]\r\n]+\]\s+/u, ''),
+            pair.target,
+          ));
       const lines = cue.text.split('\n').filter((l) => l.trim() !== '');
-      if (lines.length >= 2) {
+      if (lines.length >= 2 && !singleColumn) {
         part1Cues.push({ ...cue, text: lines[0] });
         part2Cues.push({ ...cue, text: lines.slice(1).join('\n') });
       } else {

@@ -76,30 +76,35 @@ export function layoutSubtitleText(
     : flat;
 }
 
-const dedupSentencePunctuation =
-  /[。!！?？;；、…·“”‘’"'《》〈〉「」『』（）()【】[\]]+/gu;
-const dedupNonNumericComma = /(?<!\d),|,(?!\d)/gu;
-const dedupNonNumericColon = /(?<!\d):|:(?!\d)/gu;
-const dedupNonNumericDot = /\.(?!\d)/gu;
-
+// Avoid compatibility folding: e.g. NFKC turns 10⁶ into 106. Full-width
+// ASCII has a direct equivalent, unlike other compatibility characters.
 function normalizeForBilingualDedup(text: string): string {
-  const trimmed = (text || '').normalize('NFKC').trim();
-  if (!trimmed) return '';
-  // Strip sentence punctuation before collapsing whitespace while keeping
-  // numeric separators (1.5, 10:30, 1,000) and range/sign/unit symbols intact.
-  const stripped = trimmed
-    .replace(dedupSentencePunctuation, '')
-    .replace(dedupNonNumericComma, '')
-    .replace(dedupNonNumericColon, '')
-    .replace(dedupNonNumericDot, '')
-    .replace(/[\s\u3000]+/gu, '')
-    .toLowerCase();
-  return stripped || trimmed.replace(/[\s\u3000]+/gu, '').toLowerCase();
+  const value = text
+    .normalize('NFC')
+    .trim()
+    .replace(/[！-～]/gu, (char) =>
+      String.fromCharCode(char.charCodeAt(0) - 0xfee0),
+    );
+  if (/\p{N}/u.test(value)) {
+    // Units are case sensitive. Keep separators, signs, grouping and exponents.
+    return value.replace(/\s+/gu, ' ').replace(/(?<=\p{N})[.。]$/u, '');
+  }
+  const normalized = value
+    // Preserve word boundaries (including Korean) and internal punctuation.
+    .replace(/(?<=\p{Script=Han})[,，]\s*\n(?=\p{Script=Han})/gu, ' ')
+    .replace(/(?<=\p{Script=Han})\s*\n\s*(?=\p{Script=Han})/gu, '')
+    .replace(/“([\p{Script=Han}]+)”/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .replace(/[。.!?]+$/u, '')
+    .trimEnd();
+  return (normalized || value).toLowerCase();
 }
 
 export function isBilingualDuplicate(source: string, target: string): boolean {
   if (!(source || '').trim() || !(target || '').trim()) return false;
-  return normalizeForBilingualDedup(source) === normalizeForBilingualDedup(target);
+  return (
+    normalizeForBilingualDedup(source) === normalizeForBilingualDedup(target)
+  );
 }
 
 export function renderBilingualCueText(
@@ -107,6 +112,14 @@ export function renderBilingualCueText(
   targetContent: string,
   contentType: string,
 ): string {
+  // Empty lines inside SRT/VTT text would terminate the cue on re-import.
+  const clean = (text: string) =>
+    text
+      .split(/\r\n?|\n/)
+      .filter((line) => line.trim())
+      .join('\n');
+  sourceContent = clean(sourceContent);
+  targetContent = clean(targetContent);
   if (contentType === 'source') return sourceContent;
   if (
     contentType === 'sourceAndTranslate' ||
