@@ -12,11 +12,20 @@ import {
 } from '@/components/resources/engines/DownloadSourcePopover';
 import {
   modelCategories,
-  getRecommendedCategory,
   getModelDownloadUrl,
   type ModelInfo,
   cn,
 } from 'lib/utils';
+import {
+  buildHardwareProfile,
+  formatHardwareBasisText,
+  recommendBuiltinModelCategory,
+  recommendFasterWhisperModelId,
+  recommendLocalCliModel,
+  recommendSherpaModels,
+  type HardwareProfile,
+} from 'lib/hardwareRecommendation';
+import type { GpuEnvironment } from '../../../types/addon';
 import {
   DownSource,
   matchesModelQuery,
@@ -68,6 +77,7 @@ type FasterWhisperModelEntry = {
   id: string;
   hfRepo: string;
   size: string;
+  releasedAt?: string;
   tier: 'fast' | 'balanced' | 'accurate';
   speed: number;
   quality: number;
@@ -357,6 +367,11 @@ function ModelRow({
         {isInstalled && !isDownloading && (
           <CheckCircle2 className="h-3.5 w-3.5 text-success flex-shrink-0" />
         )}
+        {model.releasedAt && (
+          <span className="font-mono text-[11px] text-muted-foreground shrink-0">
+            {model.releasedAt}
+          </span>
+        )}
         {desc && (
           <span className="text-xs text-muted-foreground truncate hidden md:inline">
             {desc}
@@ -547,6 +562,11 @@ function Ct2ModelRow({
         )}
         {isInstalled && !isDownloading && (
           <CheckCircle2 className="h-3.5 w-3.5 text-success flex-shrink-0" />
+        )}
+        {model.releasedAt && (
+          <span className="font-mono text-[11px] text-muted-foreground shrink-0">
+            {model.releasedAt}
+          </span>
         )}
         {desc && (
           <span className="text-xs text-muted-foreground truncate hidden md:inline">
@@ -828,6 +848,8 @@ export interface ModelLibrarySectionProps {
   engine: TranscriptionEngine;
   systemInfo: ISystemInfo;
   systemInfoLoaded: boolean;
+  hardwareProfile?: HardwareProfile;
+  hardwareLoaded?: boolean;
   globalDownloading: boolean;
   onUpdate: () => void;
 }
@@ -840,13 +862,16 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
   engine,
   systemInfo,
   systemInfoLoaded,
+  hardwareProfile,
+  hardwareLoaded,
   globalDownloading,
   onUpdate,
 }) => {
   const { t } = useTranslation('modelsControl');
   const { t: commonT } = useTranslation('common');
   const [modelQuery, setModelQuery] = useState('');
-  const [accelAvailable, setAccelAvailable] = useState(false);
+  const [localGpuEnv, setLocalGpuEnv] = useState<GpuEnvironment | null>(null);
+  const [localGpuLoaded, setLocalGpuLoaded] = useState(false);
   const [installedOnly, setInstalledOnly] = useLocalStorageState<boolean>(
     MODELS_INSTALLED_ONLY_KEY,
     false,
@@ -866,19 +891,23 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
   );
 
   useEffect(() => {
+    if (hardwareProfile) return;
+    let activeFlag = true;
     (async () => {
       try {
         const env = await window?.ipc?.invoke('get-gpu-environment');
-        const active = await window?.ipc?.invoke('get-active-backend');
-        const isDarwin = env?.platform === 'darwin';
-        setAccelAvailable(
-          isDarwin || (!!active?.backend && active.backend !== 'cpu'),
-        );
+        if (!activeFlag) return;
+        setLocalGpuEnv(env ?? null);
       } catch (error) {
         console.error('Failed to detect acceleration:', error);
+      } finally {
+        if (activeFlag) setLocalGpuLoaded(true);
       }
     })();
-  }, []);
+    return () => {
+      activeFlag = false;
+    };
+  }, [hardwareProfile]);
 
   const handleDownSource = (value: string) => {
     setDownSource(value as DownSource);
@@ -1035,7 +1064,15 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
     setVariantsExpandedMap((prev) => ({ ...prev, [tierId]: expanded }));
   };
 
-  const recommendedId = getRecommendedCategory(systemInfo.totalMemoryGB ?? 8);
+  const effectiveProfile =
+    hardwareProfile ??
+    buildHardwareProfile(systemInfo.totalMemoryGB, localGpuEnv);
+  const effectiveHardwareLoaded =
+    hardwareProfile != null
+      ? Boolean(hardwareLoaded)
+      : systemInfoLoaded && localGpuLoaded;
+
+  const recommendedId = recommendBuiltinModelCategory(effectiveProfile);
   const recommendedCategory = modelCategories.find(
     (c) => c.id === recommendedId,
   );
@@ -1045,22 +1082,16 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
   const recommendedInstalled = recommendedModel
     ? systemInfo?.modelsInstalled?.includes(recommendedModel.name.toLowerCase())
     : false;
-  const basis =
-    systemInfoLoaded && systemInfo.totalMemoryGB
-      ? t(accelAvailable ? 'recommendedBasisWithGpu' : 'recommendedBasis', {
-          memory: systemInfo.totalMemoryGB,
-        })
-      : null;
+  const basis = effectiveHardwareLoaded
+    ? formatHardwareBasisText(effectiveProfile, t)
+    : null;
 
   const fwCatalog = fasterWhisperModels as FasterWhisperModelEntry[];
   const fwInstalled = systemInfo.fasterWhisperModelsInstalled ?? [];
 
-  const recommendedCt2Id =
-    recommendedId === 'largeTurbo'
-      ? 'large-v3-turbo'
-      : recommendedId === 'large'
-        ? 'large-v3'
-        : recommendedId;
+  const recommendedCt2Id = recommendFasterWhisperModelId(effectiveProfile);
+  const sherpaRec = recommendSherpaModels(effectiveProfile);
+  const recommendedCliModel = recommendLocalCliModel(effectiveProfile);
 
   const recommendedCt2Model = fwCatalog.find((m) => m.id === recommendedCt2Id);
   const recommendedCt2Installed = isFasterWhisperModelInstalled(
@@ -1147,7 +1178,7 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
                 isFasterWhisper ? recommendedCt2Installed : recommendedInstalled
               }
               basis={basis}
-              basisLoading={!systemInfoLoaded}
+              basisLoading={!effectiveHardwareLoaded}
               downSource={downSource}
               onUpdate={onUpdate}
               globalDownloading={globalDownloading}
@@ -1281,19 +1312,42 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
           )}
 
           {isLocalCli ? (
-            <p className="text-sm text-muted-foreground py-8 text-center">
-              {t('localCliModelHint')}
-            </p>
+            <div className="space-y-2 py-4 text-center">
+              <p className="text-sm text-muted-foreground">
+                {t('localCliModelHint')}
+              </p>
+              {effectiveHardwareLoaded && (
+                <p className="text-xs text-muted-foreground">
+                  {t('recommendedLocalCliHint', {
+                    basis: formatHardwareBasisText(effectiveProfile, t),
+                    model: recommendedCliModel,
+                  })}
+                </p>
+              )}
+            </div>
           ) : isQwenGpu ? (
             <QwenGpuModelSection onUpdate={onUpdate} />
           ) : isFunasr ? (
-            <FunasrModelSection onUpdate={onUpdate} downSource={downSource} />
+            <FunasrModelSection
+              recommendedModelId={sherpaRec.byFamily.funasr}
+              onUpdate={onUpdate}
+              downSource={downSource}
+            />
           ) : isQwen ? (
-            <QwenModelSection onUpdate={onUpdate} />
+            <QwenModelSection
+              recommendedModelId={sherpaRec.byFamily.qwen}
+              onUpdate={onUpdate}
+            />
           ) : isFireRed ? (
-            <FireRedModelSection onUpdate={onUpdate} />
+            <FireRedModelSection
+              recommendedModelId={sherpaRec.byFamily.fireRedAsr}
+              onUpdate={onUpdate}
+            />
           ) : isParakeet ? (
-            <ParakeetModelSection onUpdate={onUpdate} />
+            <ParakeetModelSection
+              recommendedModelId={sherpaRec.byFamily.parakeet}
+              onUpdate={onUpdate}
+            />
           ) : installedOnly && !hasAnyInstalled ? (
             <p className="text-sm text-muted-foreground py-8 text-center">
               {t('noInstalledModels')}

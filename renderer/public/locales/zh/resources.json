@@ -16,6 +16,20 @@
     "statusReadFailed": "引擎或模型状态读取失败，请检查配置和目录权限后重试。",
     "statusUnknown": "状态未确认",
     "statusAvailable": "可用",
+    "hardwareRec": {
+      "badge": "推荐",
+      "overviewTitle": "为这台电脑推荐：{{engine}} · {{model}}",
+      "goEngine": "前往配置",
+      "reasons": {
+        "nvidiaHighVram": "独立 NVIDIA 显卡显存与内存充足，优先推荐 faster-whisper（CUDA 加速）",
+        "nvidiaMidVram": "检测到 NVIDIA CUDA 加速，推荐使用 faster-whisper 兼顾速度与显存",
+        "appleSilicon": "检测到 Apple 芯片，whisper.cpp 支持 CoreML / Metal 专属加速",
+        "genericGpu": "检测到可用 GPU 加速，推荐使用内置 whisper.cpp（支持 Vulkan GPU）",
+        "cpuOnly": "未检测到独立 GPU 加速，优先推荐轻量化本地多模型（CPU）引擎"
+      },
+      "sherpaPreferGpuHint": "检测到高性能 NVIDIA 显卡，若追求更高精度或更大模型，推荐优先使用「faster-whisper」。",
+      "localCliTitle": "自定义命令行推荐参数：--model {{model}}"
+    },
     "status": {
       "ready": "已就绪",
       "pending": "待配置",

@@ -38,6 +38,8 @@ export interface RawGpu {
   vendor: string;
   /** Windows Win32_VideoController.DriverVersion (all vendors). */
   driverVersion?: string;
+  /** Dedicated VRAM in MiB when reported by registry / systeminformation. */
+  vramMB?: number;
 }
 
 /**
@@ -65,18 +67,36 @@ export function buildWindowsGpuProbeCommand(systemRoot = 'C:\\Windows'): {
     `$ErrorActionPreference = 'SilentlyContinue'; $ProgressPreference = 'SilentlyContinue'; ` +
     // 让本地化的显卡名以 UTF-8 输出；受限语言模式下这句会失败，吞掉即可（顶多显示乱码，不影响厂商判断）
     `try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}; ` +
-    `Get-CimInstance Win32_VideoController | ForEach-Object { 'GPU2=' + $_.Name + '|' + $_.AdapterCompatibility + '|' + $_.DriverVersion }`;
+    `Get-CimInstance Win32_VideoController | ForEach-Object { 'GPU2=' + $_.Name + '|' + $_.AdapterCompatibility + '|' + $_.DriverVersion }; ` +
+    `Get-ItemProperty -Path 'HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | ForEach-Object { $n = $_.'DriverDesc'; $b = $_.'HardwareInformation.qwMemorySize'; if ($n -and $b) { 'VRAM=' + $n + '|' + $b } }`;
   return {
     file: `${systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
     args: ['-NoProfile', '-NonInteractive', '-Command', script],
   };
 }
 
-/** 解析 GPU2=名称|厂商|驱动版本；兼容旧 GPU=名称|厂商，忽略 BOM 与噪声行。 */
+/** 解析 GPU2=名称|厂商|驱动版本 与 VRAM=名称|字节数；兼容旧 GPU=名称|厂商，忽略 BOM 与噪声行。 */
 export function parseWindowsGpuProbeOutput(output: string | null): RawGpu[] {
   const gpus: RawGpu[] = [];
+  const vramByModel = new Map<string, number>();
   for (const rawLine of (output ?? '').split(/\r?\n/)) {
     const line = rawLine.replace(/^\uFEFF/, '').trim();
+    if (line.startsWith('VRAM=')) {
+      const body = line.slice(5);
+      const cut = body.lastIndexOf('|');
+      if (cut > 0) {
+        const name = body.slice(0, cut).trim().toLowerCase();
+        const bytes = Number(body.slice(cut + 1).trim());
+        if (name && Number.isFinite(bytes) && bytes > 0) {
+          const mb = Math.round(bytes / (1024 * 1024));
+          if (mb > 0) {
+            const prev = vramByModel.get(name) ?? 0;
+            if (mb > prev) vramByModel.set(name, mb);
+          }
+        }
+      }
+      continue;
+    }
     if (line.startsWith('GPU2=')) {
       const fields = line.slice(5).split('|');
       if (fields.length < 3) continue;
@@ -100,6 +120,12 @@ export function parseWindowsGpuProbeOutput(output: string | null): RawGpu[] {
     const model = (cut < 0 ? body : body.slice(0, cut)).trim();
     const vendor = (cut < 0 ? '' : body.slice(cut + 1)).trim();
     if (model || vendor) gpus.push({ model, vendor });
+  }
+  if (vramByModel.size > 0) {
+    for (const gpu of gpus) {
+      const mb = vramByModel.get(gpu.model.trim().toLowerCase());
+      if (mb && mb > 0) gpu.vramMB = mb;
+    }
   }
   return gpus;
 }
@@ -131,7 +157,7 @@ export interface GenericGpuDeps {
   platform: NodeJS.Platform;
   /** systeminformation.graphics()，只在非 Windows 平台使用 */
   siGraphics: () => Promise<{
-    controllers?: Array<{ model?: string; vendor?: string }>;
+    controllers?: Array<{ model?: string; vendor?: string; vram?: number }>;
   }>;
   run: RunCommand;
   /** Windows 的 %SystemRoot% */
@@ -167,6 +193,9 @@ export async function enumerateGenericGpus(
       .map((controller) => ({
         model: controller.model ?? '',
         vendor: controller.vendor ?? '',
+        ...(typeof controller.vram === 'number' && controller.vram > 0
+          ? { vramMB: Math.round(controller.vram) }
+          : {}),
       }));
   } finally {
     if (timer) clearTimeout(timer);

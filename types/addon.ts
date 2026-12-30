@@ -52,6 +52,8 @@ export interface GpuInfo {
   uuid?: string;
   /** CUDA compute capability such as 6.1 or 8.9; absent when the driver cannot report it. */
   computeCapability?: number;
+  /** Dedicated VRAM in MiB (reported by nvidia-smi, Windows registry, or systeminformation). */
+  vramMB?: number;
 }
 
 /**

@@ -16,6 +16,20 @@
     "statusReadFailed": "Engine or model status could not be read. Check configuration and directory permissions, then retry.",
     "statusUnknown": "Status unverified",
     "statusAvailable": "Available",
+    "hardwareRec": {
+      "badge": "Recommended",
+      "overviewTitle": "Recommended for this computer: {{engine}} · {{model}}",
+      "goEngine": "Configure",
+      "reasons": {
+        "nvidiaHighVram": "Sufficient NVIDIA VRAM and RAM detected; faster-whisper (CUDA) is recommended",
+        "nvidiaMidVram": "NVIDIA CUDA detected; faster-whisper balances accuracy, speed, and VRAM",
+        "appleSilicon": "Apple Silicon detected; whisper.cpp supports native CoreML / Metal acceleration",
+        "genericGpu": "GPU acceleration detected; built-in whisper.cpp (Vulkan GPU) is recommended",
+        "cpuOnly": "No dedicated GPU acceleration detected; lightweight local multi-model (CPU) engines are recommended"
+      },
+      "sherpaPreferGpuHint": "A high-performance NVIDIA GPU is available; for higher accuracy or larger models, consider faster-whisper.",
+      "localCliTitle": "Recommended CLI flag: --model {{model}}"
+    },
     "status": {
       "ready": "Ready",
       "pending": "Needs setup",
