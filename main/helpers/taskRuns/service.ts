@@ -6,6 +6,7 @@ import {
   buildFileStagePlan,
   isRunLocked,
   type TaskRun,
+  type FileRun,
   type TaskDraft,
   type AttemptToken,
   type StageRun,
@@ -115,6 +116,40 @@ export function assertValidRunInput(input: {
   )
     throw new Error('TASK_SUBMISSION_INVALID');
 }
+
+function createFileRun(file: IFiles, config: TaskRun['config']): FileRun {
+  const plan = buildFileStagePlan(file, config);
+  const bilingual =
+    plan.includes('translateSubtitle') &&
+    (config.translateContent === 'sourceAndTranslate' ||
+      config.translateContent === 'translateAndSource');
+  // v2: provider parameters in refinement and rendered source in export.
+  // v3: re-render bilingual delivery only, without repeating paid translation.
+  const versions: Partial<Record<StageId, number>> = {
+    refineSubtitle: 2,
+    exportSubtitle: bilingual ? 3 : 2,
+  };
+  return {
+    fileId: file.uuid,
+    input: structuredClone(file),
+    projection: structuredClone(file),
+    stages: Object.fromEntries(
+      plan.map((id, i) => [
+        id,
+        {
+          id,
+          version: versions[id] ?? 1,
+          dependencies: i ? [plan[i - 1]] : [],
+          status: 'pending',
+          progress: 0,
+          sequence: 0,
+          artifacts: [],
+        },
+      ]),
+    ),
+  };
+}
+
 export function createTaskRunService(
   store: TaskRunStore,
   options: {
@@ -330,31 +365,7 @@ export function createTaskRunService(
         createdAt: now,
         updatedAt: now,
         commands: {},
-        files: input.files.map((file) => {
-          const plan = buildFileStagePlan(file, input.config);
-          return {
-            fileId: file.uuid,
-            input: structuredClone(file),
-            projection: structuredClone(file),
-            stages: Object.fromEntries(
-              plan.map((id, i) => [
-                id,
-                {
-                  id,
-                  // Version 2 retains rendered source SRT and provider filenames
-                  // in export, and applies custom parameters to refinement.
-                  version:
-                    id === 'exportSubtitle' || id === 'refineSubtitle' ? 2 : 1,
-                  dependencies: i ? [plan[i - 1]] : [],
-                  status: 'pending',
-                  progress: 0,
-                  sequence: 0,
-                  artifacts: [],
-                },
-              ]),
-            ),
-          };
-        }),
+        files: input.files.map((file) => createFileRun(file, input.config)),
       };
       save(run);
       return { runId: run.runId, duplicate: false };
@@ -452,11 +463,17 @@ export function createTaskRunService(
       let rejectedIncompatible = 0;
 
       for (const file of input.files || []) {
-        if (!file?.uuid || typeof file.filePath !== 'string' || !file.filePath) {
+        if (
+          !file?.uuid ||
+          typeof file.filePath !== 'string' ||
+          !file.filePath
+        ) {
           rejectedIncompatible++;
           continue;
         }
-        if (!isFileCompatibleWithTaskType(file.filePath, run.config?.taskType)) {
+        if (
+          !isFileCompatibleWithTaskType(file.filePath, run.config?.taskType)
+        ) {
           rejectedIncompatible++;
           continue;
         }
@@ -467,27 +484,7 @@ export function createTaskRunService(
         seenIds.add(file.uuid);
         seenPaths.add(file.filePath);
 
-        const plan = buildFileStagePlan(file, run.config);
-        const cloned = structuredClone(file);
-        run.files.push({
-          fileId: file.uuid,
-          input: cloned,
-          projection: structuredClone(file),
-          stages: Object.fromEntries(
-            plan.map((id, i) => [
-              id,
-              {
-                id,
-                version: id === 'exportSubtitle' ? 2 : 1,
-                dependencies: i ? [plan[i - 1]] : [],
-                status: 'pending',
-                progress: 0,
-                sequence: 0,
-                artifacts: [],
-              },
-            ]),
-          ),
-        });
+        run.files.push(createFileRun(file, run.config));
         addedFiles.push(structuredClone(file));
         addedFileIds.push(file.uuid);
       }

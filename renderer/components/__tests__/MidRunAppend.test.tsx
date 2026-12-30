@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { enqueueMidRunAppendFiles } from '../../lib/midRunAppend';
 import TaskControls from '../TaskControls';
+import useIpcCommunication from '../../hooks/useIpcCommunication';
 import { TASK_TYPES, type TaskTypeValue } from '../../lib/taskTypes';
 import type { IFiles } from '../../../types';
 import type { TaskRun } from '../../../types/taskRun';
@@ -54,6 +55,47 @@ const makeRun = (
 describe('Mid-run append and terminal start submission', () => {
   const typeDef = TASK_TYPES.find((t) => t.taskType === 'generateAndTranslate')!;
   const generateOnlyTypeDef = TASK_TYPES.find((t) => t.taskType === 'generateOnly')!;
+
+  test('a new file selection after switching projects targets only the visible run', async () => {
+    const listeners = new Map<string, (files: IFiles[]) => void>();
+    window.ipc = {
+      on: (event, fn) => {
+        listeners.set(event, fn);
+        return () => listeners.delete(event);
+      },
+    } as any;
+    const invokeAppend = jest.fn().mockResolvedValue({ addedFileIds: ['new'] });
+    function Picker({ projectId }: { projectId: string }) {
+      const [, setFiles] = React.useState<IFiles[]>([]);
+      const run = {
+        ...makeRun('running', [makeFile('old', '/' + projectId + '.mp4')]),
+        projectId,
+        runId: 'run-' + projectId,
+      };
+      useIpcCommunication(setFiles, (incomingFiles) => {
+        void enqueueMidRunAppendFiles({
+          projectId,
+          currentRun: run,
+          typeDef,
+          incomingFiles,
+          validateStart: jest.fn().mockResolvedValue({ valid: true }),
+          requestConsent: jest.fn().mockResolvedValue(true),
+          invokeAppend,
+        });
+      }, projectId);
+      return null;
+    }
+    const { rerender } = render(<Picker projectId="a" />);
+    rerender(<Picker projectId="b" />);
+    const fresh = makeFile('new', '/a.mp4');
+    await act(async () => {
+      listeners.get('file-selected')!([makeFile('duplicate', '/b.mp4'), fresh]);
+    });
+    expect(invokeAppend).toHaveBeenCalledTimes(1);
+    expect(invokeAppend).toHaveBeenCalledWith({
+      projectId: 'b', expectedRunId: 'run-b', files: [fresh],
+    });
+  });
 
   test('refusing cloud upload consent blocks taskRuns:appendFiles completely', async () => {
     const invokeAppend = jest.fn();

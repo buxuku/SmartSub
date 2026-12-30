@@ -405,3 +405,111 @@ test('new tasks reject legacy refinement outputs without invalidating recognitio
     'UNCHANGED',
   );
 });
+
+test('appended files and new runs agree on refinement and bilingual export cache versions', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'append-cache-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = createTaskRunStore(root);
+  const service = createTaskRunService(store);
+  const artifacts = createStageArtifactStore(store);
+  const projectId = 'append';
+  const file = {
+    uuid: 'a',
+    filePath: '/a.mp4',
+    fileName: 'a',
+    fileExtension: '.mp4',
+    directory: '/',
+  };
+  const added = { ...file, uuid: 'b', filePath: '/b.mp4', fileName: 'b' };
+  for (const translateContent of ['sourceAndTranslate', 'translateAndSource']) {
+    const config = {
+      taskType: 'generateAndTranslate',
+      translateProvider: 'provider',
+      translateContent,
+      aiSegmentation: true,
+    };
+    const { runId } = service.accept({
+      projectId,
+      requestId: translateContent,
+      config,
+      resolvedConfig: {},
+      files: [file],
+    });
+    const { run } = service.appendFiles({
+      projectId,
+      expectedRunId: runId,
+      files: [added],
+    });
+    const appended = run.files[1];
+    assert.deepEqual(appended.stages, run.files[0].stages);
+    assert.equal(appended.stages.refineSubtitle!.version, 2);
+    assert.equal(appended.stages.exportSubtitle!.version, 3);
+    for (const stageId of [
+      'refineSubtitle',
+      'translateSubtitle',
+      'exportSubtitle',
+    ] as const) {
+      const stage = appended.stages[stageId]!;
+      const token = {
+        projectId,
+        runId,
+        fileId: 'b',
+        stageId,
+        attemptId: 'first',
+      };
+      const workspace = artifacts.workspace(token);
+      const output = path.join(workspace, 'output.srt');
+      fs.writeFileSync(output, '1\n00:00:00,000 --> 00:00:01,000\nOK\n');
+      stage.status = 'succeeded';
+      stage.outcome = 'executed';
+      stage.fingerprint = stageFingerprint(run, appended, stageId);
+      stage.artifacts = (
+        await artifacts.commit(token, workspace, stage.fingerprint, {
+          srtFile: output,
+        })
+      ).artifacts;
+    }
+    run.status = 'succeeded';
+    store.write(run);
+    const next = service.accept({
+      projectId,
+      requestId: translateContent + '-next',
+      config,
+      resolvedConfig: {},
+      files: [added],
+    });
+    const current = service.get(projectId, next.runId)!;
+    const legacy = structuredClone(run);
+    for (const [id, version] of [
+      ['refineSubtitle', 1],
+      ['exportSubtitle', 2],
+    ] as const) {
+      legacy.files[1].stages[id]!.fingerprint = stageFingerprint(
+        run,
+        appended,
+        id,
+        version,
+      );
+    }
+    for (const stageId of [
+      'refineSubtitle',
+      'translateSubtitle',
+      'exportSubtitle',
+    ] as const) {
+      const check = (previous: typeof run) =>
+        decideStageReuse({
+          run: current,
+          file: current.files[0],
+          stageId,
+          previous,
+          artifacts,
+        });
+      assert.equal((await check(run)).reason, 'UNCHANGED');
+      assert.equal(
+        (await check(legacy)).reason,
+        stageId === 'translateSubtitle' ? 'UNCHANGED' : 'FINGERPRINT_CHANGED',
+      );
+    }
+    store.write({ ...current, status: 'succeeded' });
+  }
+});
