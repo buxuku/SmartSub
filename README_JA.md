@@ -75,7 +75,7 @@ CrazyToken は、Claude、GPT、Gemini、Kimi、GLM、DeepSeek、Qwen、Grok な
 - **字幕の安全な編集・リアルタイム推敲**：「この文をもっと自然な話し言葉にして」「専門用語を解説して」などと指示すると、エディタに即時反映され、取り消し（Undo/Redo）も可能。バージョン管理されており、「保存」と明示するまで安全にプレビュー可能
 - **マルチモーダルスクリーンショット診断**：タスクの失敗原因や設定方法が分からない場合、ワンクリックで画面をキャプチャし、Vision 対応モデルがエラーポップアップや UI 状態を視覚的に解析・トラブルシューティング
 - **多様なファイル・メディア対話（File Chat）**：動画・音声（MP4、MKV、MOV、MP3、WAV など）、字幕（SRT、VTT、ASS、LRC）、原稿テキスト（TXT、MD）、画像をチャットにドラッグ＆ドロップ可能。メディア本体はクラウドにアップロードせず、ローカル絶対パス経由で処理するためプライバシーも安心
-- **主要な LLM に自由に対応**：DeepSeek、通義千問（Qwen）、Gemini、SiliconFlow、DeerAPI、および OpenAI 互換エンドポイントに対応。ストリーミング出力と独立したプロンプト設定が可能。詳細は [AI アシスタントガイド](docs/docs/features/ai-assistant.md) を参照
+- **主要な LLM に自由に対応**：DeepSeek、通義千問（Qwen）、Gemini、SiliconFlow、DeerAPI、Voight、および OpenAI 互換エンドポイントに対応。ストリーミング出力と独立したプロンプト設定が可能。詳細は [AI アシスタントガイド](docs/docs/features/ai-assistant.md) を参照
 
 ### ⚡ MCP プロトコル＆ CLI コマンドライン自動化（Agentic Automation）
 
@@ -103,7 +103,7 @@ CrazyToken は、Claude、GPT、Gemini、Kimi、GLM、DeepSeek、Qwen、Grok な
 
 ### 字幕翻訳
 
-- 20 の翻訳サービス：内蔵の無料翻訳（Youdao / Bing / Google 無料エンドポイント、自動フォールバックとレート制限付き）、百度、阿里云、騰訊、讯飞、火山エンジン、豆包、小牛、DeepLX、Azure、Google に加え、Ollama（ローカルモデル）、DeepSeek、Gemini、通義千問（Qwen）、SiliconFlow、Azure OpenAI、[DeerAPI](https://api.deerapi.com/register?aff=QvHM) などの LLM サービス
+- 20 の翻訳サービス：内蔵の無料翻訳（Youdao / Bing / Google 無料エンドポイント、自動フォールバックとレート制限付き）、百度、阿里云、騰訊、讯飞、火山エンジン、豆包、小牛、DeepLX、Azure、Google に加え、Ollama（ローカルモデル）、DeepSeek、Gemini、通義千問（Qwen）、SiliconFlow、Azure OpenAI、[DeerAPI](https://api.deerapi.com/register?aff=QvHM)、[Voight](https://voight.xyz/models) などの LLM サービス
 - 任意の OpenAI スタイル API に対応——自前のエンドポイントも接続可能
 - 翻訳のみ、または「原文 + 訳文」のバイリンガル字幕を出力
 - 各 AI サービスのリクエストパラメータを UI から直接設定、インポート/エクスポート対応——コード変更不要
@@ -334,7 +334,7 @@ AI 翻訳の品質はモデルとプロンプトに大きく左右されます�
 #### 1. AI 創作アシスタント（コパイロット）
 
 - **ショートカット**：`⌘J`（macOS）または `Ctrl+J`（Windows / Linux）で、いつでも AI アシスタントパネルの展開・折りたたみが可能。展開時は自動で入力欄にフォーカスします。
-- **モデル設定**：「翻訳」設定ページで登録した各種 LLM（OpenAI 互換、DeepSeek、通義千問、Gemini、SiliconFlow、DeerAPI など）を、チャット画面下部で直接選択して使用できます。
+- **モデル設定**：「翻訳」設定ページで登録した各種 LLM（OpenAI 互換、DeepSeek、通義千問、Gemini、SiliconFlow、DeerAPI、Voight など）を、チャット画面下部で直接選択して使用できます。
 - **ワークスペースコンテキスト**：「現在のコンテキストを含める」が標準で有効になっており、再生位置、選択中の字幕行、エラーログ、作業状況を自動参照します。
 - **スクリーンショット診断**：入力欄のカメラボタンを押すだけで、現在のワークスペースを自動キャプチャし、エラーダイアログや UI の状態をマルチモーダルモデルが視覚的に解析・診断します。
 - **ファイル＆メディア対話**：動画・音声（MP4/MKV/MP3/WAV など）、字幕、原稿テキストをチャット欄へドラッグ＆ドロップすると、ファイルを外部にアップロードすることなく、ローカル MCP ツール経由で直接処理を実行できます。

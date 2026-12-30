@@ -431,7 +431,7 @@ async function providerMigrationKeepsUserIds(version) {
   );
 
   const migrated = await getAndInitializeProviders();
-  assert.equal(store.get('providerVersion'), 28);
+  assert.equal(store.get('providerVersion'), 29);
   assert.deepEqual(await getAndInitializeProviders(), migrated);
   const { translation } = await service.call('providers.list', { kind });
   const instances = translation.filter((p) => p.type === 'openai');

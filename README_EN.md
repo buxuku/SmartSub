@@ -75,7 +75,7 @@ Online video **download** / local media → **transcribe** → **translate** →
 - **Non-destructive & safe editing**: Ask the assistant to "make this sentence more conversational", "explain this jargon", or "fix homophone errors". Edits are reflected immediately in the editor with full undo/redo stack support (`Ctrl+Z`), protected by document versioning, and only saved to disk when you say "save".
 - **Multimodal vision screenshot diagnostics**: Encounter a task failure or unfamiliar setting? The assistant can capture the workspace (or click the camera button) and use vision-capable LLMs to inspect dialogs, error toasts, and UI controls for instant troubleshooting.
 - **File Chat with media**: Drag and drop audio, video, subtitles (SRT/VTT/ASS/LRC), reference transcripts (TXT/MD), or images into the chat. Audio/video media is never uploaded to the cloud — only local absolute paths are passed to local processing tools, preserving privacy and performance.
-- **Flexible LLM support**: Supports DeepSeek, Qwen (DashScope), Gemini, SiliconFlow, DeerAPI, and any OpenAI-compatible API endpoint with streaming and customizable prompts. See [AI Assistant Guide](docs/docs/features/ai-assistant.md).
+- **Flexible LLM support**: Supports DeepSeek, Qwen (DashScope), Gemini, SiliconFlow, DeerAPI, Voight, and any OpenAI-compatible API endpoint with streaming and customizable prompts. See [AI Assistant Guide](docs/docs/features/ai-assistant.md).
 
 ### ⚡ MCP Protocol & CLI Automation (Agentic Automation)
 
@@ -103,7 +103,7 @@ Online video **download** / local media → **transcribe** → **translate** →
 
 ### Subtitle translation
 
-- 20 translation services: built-in free translation (Youdao / Bing / Google free endpoints with automatic fallback and rate limiting), Baidu, Aliyun, Tencent, iFlytek, Volcano Engine, Doubao, NiuTrans, DeepLX, Azure, Google, plus LLM services such as Ollama (local models), DeepSeek, Gemini, Qwen, SiliconFlow, Azure OpenAI, and [DeerAPI](https://api.deerapi.com/register?aff=QvHM)
+- 20 translation services: built-in free translation (Youdao / Bing / Google free endpoints with automatic fallback and rate limiting), Baidu, Aliyun, Tencent, iFlytek, Volcano Engine, Doubao, NiuTrans, DeepLX, Azure, Google, plus LLM services such as Ollama (local models), DeepSeek, Gemini, Qwen, SiliconFlow, Azure OpenAI, [DeerAPI](https://api.deerapi.com/register?aff=QvHM), and [Voight](https://voight.xyz/models)
 - Compatible with any OpenAI-style API — bring your own endpoint
 - Output translation only, or bilingual "original + translation" subtitles
 - Per-service custom request parameters configured right in the UI, with import/export — no code changes
@@ -335,7 +335,7 @@ When you create a cloned voice, the reference audio is automatically quality-che
 #### 1. In-App AI Creative Assistant (Copilot)
 
 - **Keyboard Shortcut**: Press `⌘J` (macOS) or `Ctrl+J` (Windows / Linux) to toggle the assistant drawer anytime; the prompt input will be auto-focused.
-- **Provider Setup**: Any LLM provider configured under the "Translation" settings page (OpenAI-compatible, DeepSeek, Qwen, Gemini, SiliconFlow, DeerAPI, etc.) can be directly selected in the assistant footer.
+- **Provider Setup**: Any LLM provider configured under the "Translation" settings page (OpenAI-compatible, DeepSeek, Qwen, Gemini, SiliconFlow, DeerAPI, Voight, etc.) can be directly selected in the assistant footer.
 - **Workspace Context**: "Include current context" is checked by default, granting the assistant immediate visibility into current playback timing, active subtitle lines, task statuses, and application logs.
 - **Visual Diagnostics**: Click the camera icon in the assistant toolbar to capture the current workspace layout, dialogs, or error banners for instant multimodal inspection and debugging.
 - **File & Media Chat**: Drag and drop media files (MP4, MKV, MP3, WAV, etc.), subtitle files, or reference transcripts into the conversation. Local paths are fed into internal MCP tools without uploading heavy files.

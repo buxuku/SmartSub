@@ -719,6 +719,7 @@ function testAiPerformanceDefaults() {
     DeerAPI: [20, 2],
     Gemini: [20, 1],
     siliconflow: [20, 1],
+    voight: [20, 2],
     qwen: [20, 2],
   };
   for (const [typeId, [batchSize, batchConcurrency]] of Object.entries(

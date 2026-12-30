@@ -1,3 +1,4 @@
+import { PROVIDER_TYPES } from '../../../types/provider';
 import {
   getAsrProviders,
   setAsrProviders,
@@ -110,13 +111,16 @@ test('v27 → v28 migration preserves saved providers and adds Index-Translate o
   expect(
     migrated.filter((provider) => provider.type === 'indexTranslate'),
   ).toHaveLength(1);
-  expect(store.set).toHaveBeenCalledWith('providerVersion', 28);
+  expect(
+    migrated.filter((provider) => provider.type === 'voight'),
+  ).toHaveLength(1);
+  expect(store.set).toHaveBeenCalledWith('providerVersion', 29);
 
   const writtenProviders = (store.set as jest.Mock).mock.calls.find(
     ([key]) => key === 'translationProviders',
   )?.[1];
   (store.get as jest.Mock).mockImplementation((key) =>
-    key === 'translationProviders' ? writtenProviders : 28,
+    key === 'translationProviders' ? writtenProviders : 29,
   );
   (store.set as jest.Mock).mockClear();
 
@@ -125,4 +129,31 @@ test('v27 → v28 migration preserves saved providers and adds Index-Translate o
     second.filter((provider) => provider.type === 'indexTranslate'),
   ).toHaveLength(1);
   expect(store.set).not.toHaveBeenCalled();
+});
+
+test('provider v28 migration only adds the Voight preset', async () => {
+  const savedProviders = PROVIDER_TYPES.filter(
+    (type) => type.isBuiltin && type.id !== 'voight',
+  ).map((type) => ({
+    id: type.id,
+    name: type.name,
+    type: type.id,
+    isAi: type.isAi || false,
+    batchSize: 7,
+  }));
+  (store.get as jest.Mock).mockImplementation((key) =>
+    key === 'translationProviders' ? savedProviders : 28,
+  );
+
+  const migrated = await getAndInitializeProviders();
+
+  expect(migrated.slice(0, -1)).toEqual(savedProviders);
+  expect(migrated[migrated.length - 1]).toMatchObject({
+    id: 'voight',
+    type: 'voight',
+    isAi: true,
+    apiUrl: 'https://gateway.voight.xyz/v1',
+    modelName: 'qwen/qwen4-35b-a3b',
+  });
+  expect(store.set).toHaveBeenCalledWith('providerVersion', 29);
 });

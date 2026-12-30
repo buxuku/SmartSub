@@ -77,7 +77,7 @@ CrazyToken 提供 Claude、GPT、Gemini、Kimi、GLM、DeepSeek、Qwen、Grok �
 - **字幕精修与安全编辑**：校对时直接说「把当前这句改得更口语化」、「解释这一段的专业术语」、「修正同音错字」，修改实时渲染在编辑器中并自动进入撤销/重做栈（支持快捷键随时撤回）；严格版本保护，说「保存」才写入物理文件
 - **多模态视觉截图诊断**：任务失败或参数不知如何配置？助手内置截屏工具，点击相机图标即可一键捕获当前工作区，结合视觉多模态大模型分析报错弹窗、Toast 提示与控件状态，秒级给出排查与修复方案
 - **多类型文件与媒体对话（File Chat）**：支持将音视频（MP4、MKV、MOV、MP3、WAV、FLAC 等）、字幕（SRT、VTT、ASS、LRC）、参考文稿（TXT、MD）及图片直接拖入对话框。音视频文件不上传云端，仅传递本地绝对路径给底层工具处理，兼具大模型智能与隐私安全
-- **主流大模型自由接入**：支持 DeepSeek、通义千问 (Qwen)、Gemini、SiliconFlow、DeerAPI 及任意 OpenAI 兼容端点，支持流式回复与独立系统提示词。详见 [AI 助手使用文档](docs/docs/features/ai-assistant.md)
+- **主流大模型自由接入**：支持 DeepSeek、通义千问 (Qwen)、Gemini、SiliconFlow、DeerAPI、Voight 及任意 OpenAI 兼容端点，支持流式回复与独立系统提示词。详见 [AI 助手使用文档](docs/docs/features/ai-assistant.md)
 
 ### ⚡ MCP 协议与 CLI 命令行自动化（Agentic Automation）
 
@@ -105,7 +105,7 @@ CrazyToken 提供 Claude、GPT、Gemini、Kimi、GLM、DeepSeek、Qwen、Grok �
 
 ### 字幕翻译
 
-- 20 个翻译服务：内置免费翻译（有道 / 必应 / 谷歌免费接口，自动回退与限速）、百度、阿里云、腾讯、讯飞、火山引擎、豆包、小牛、DeepLX、Azure、Google，以及 Ollama（本地模型）、DeepSeek、Gemini、通义千问、SiliconFlow、Azure OpenAI、[DeerAPI](https://api.deerapi.com/register?aff=QvHM) 等大模型服务
+- 20 个翻译服务：内置免费翻译（有道 / 必应 / 谷歌免费接口，自动回退与限速）、百度、阿里云、腾讯、讯飞、火山引擎、豆包、小牛、DeepLX、Azure、Google，以及 Ollama（本地模型）、DeepSeek、Gemini、通义千问、SiliconFlow、Azure OpenAI、[DeerAPI](https://api.deerapi.com/register?aff=QvHM)、[Voight](https://voight.xyz/models) 等大模型服务
 - 兼容任意 OpenAI 风格 API，可接入自有服务
 - 输出纯译文，或「原文 + 译文」双语字幕
 - 每个 AI 服务可在界面直接配置自定义请求参数，支持导出导入，无需改代码
@@ -337,7 +337,7 @@ AI 翻译的结果受模型和提示词影响较大，可以尝试不同的模�
 #### 1. AI 创作助手（智能副驾）
 
 - **快捷键**：`⌘J`（macOS）或 `Ctrl+J`（Windows / Linux）可随时呼出或收起右侧 AI 助手面板，展开后自动聚焦输入框。
-- **配置服务**：在应用「翻译」设置页中配置的大模型（OpenAI 兼容、DeepSeek、通义千问、Gemini、SiliconFlow、DeerAPI 等）可直接用于助手对话。在聊天面板底部可随时切换当前对话的模型。
+- **配置服务**：在应用「翻译」设置页中配置的大模型（OpenAI 兼容、DeepSeek、通义千问、Gemini、SiliconFlow、DeerAPI、Voight 等）可直接用于助手对话。在聊天面板底部可随时切换当前对话的模型。
 - **上下文引用**：默认勾选「引用当前上下文」，助手能自动读取当前播放进度、选中的字幕行、错误日志和工作区状态。取消勾选即可开启纯独立会话。
 - **视觉截图排障**：点击输入框的相机图标，助手自动捕获当前工作区画面，并结合多模态模型视觉能力定位报错弹窗与配置问题。
 - **文件与媒体对话**：直接拖拽音视频（MP4/MKV/MP3/WAV 等）、字幕或参考文稿到对话框，由助手调用底层 MCP 工具直接在本地提取音频、生成或润色字幕。
