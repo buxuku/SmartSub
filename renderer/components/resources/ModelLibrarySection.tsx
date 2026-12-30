@@ -235,11 +235,12 @@ function RecommendedHero({
           </Badge>
         ) : (
           <DownModel
+            key={`${format}:${modelName}`}
             modelName={modelName}
             callBack={onUpdate}
             downSource={downSource}
             needsCoreML={needsCoreML}
-            globalDownloading={globalDownloading}
+            globalDownloading={globalDownloading || basisLoading}
             format={format}
           >
             <HeroDownloadButton
