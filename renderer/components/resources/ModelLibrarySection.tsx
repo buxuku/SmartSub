@@ -69,6 +69,7 @@ import fasterWhisperModels from 'lib/fasterWhisperModels.json';
 import type { TranscriptionEngine } from '../../../types/engine';
 import FunasrModelSection from '@/components/resources/FunasrModelSection';
 import QwenModelSection from '@/components/resources/QwenModelSection';
+import QwenGpuModelSection from '@/components/resources/QwenGpuModelSection';
 import FireRedModelSection from '@/components/resources/FireRedModelSection';
 import ParakeetModelSection from '@/components/resources/ParakeetModelSection';
 
@@ -914,6 +915,7 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
 
   const isBuiltin = engine === 'builtin';
   const isFasterWhisper = engine === 'fasterWhisper';
+  const isQwenGpu = engine === 'qwenGpu';
   const isFunasr = engine === 'funasr';
   const isQwen = engine === 'qwen';
   const isFireRed = engine === 'fireRedAsr';
@@ -923,28 +925,32 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
   // 当前引擎的路径覆盖键与来源（默认 / 统一目录 / 单独设置）
   const modelPathKey = isFasterWhisper
     ? 'fasterWhisperModelsPath'
-    : isFunasr
-      ? 'funasrModelsPath'
-      : isQwen
-        ? 'qwenModelsPath'
-        : isFireRed
-          ? 'fireRedModelsPath'
-          : isParakeet
-            ? 'parakeetModelsPath'
-            : 'modelsPath';
+    : isQwenGpu
+      ? 'qwenGpuModelsPath'
+      : isFunasr
+        ? 'funasrModelsPath'
+        : isQwen
+          ? 'qwenModelsPath'
+          : isFireRed
+            ? 'fireRedModelsPath'
+            : isParakeet
+              ? 'parakeetModelsPath'
+              : 'modelsPath';
   const modelPathSource =
     systemInfo?.modelPathSources?.[
       isFasterWhisper
         ? 'ct2'
-        : isFunasr
-          ? 'funasr'
-          : isQwen
-            ? 'qwen'
-            : isFireRed
-              ? 'firered'
-              : isParakeet
-                ? 'parakeet'
-                : 'ggml'
+        : isQwenGpu
+          ? 'qwenGpu'
+          : isFunasr
+            ? 'funasr'
+            : isQwen
+              ? 'qwen'
+              : isFireRed
+                ? 'firered'
+                : isParakeet
+                  ? 'parakeet'
+                  : 'ggml'
     ];
   const storageRootSet = !!systemInfo?.storageRoot;
 
@@ -1025,15 +1031,17 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
       const result = await window?.ipc?.invoke('openModelsFolder', {
         pathType: isFasterWhisper
           ? 'ct2'
-          : isFunasr
-            ? 'funasr'
-            : isQwen
-              ? 'qwen'
-              : isFireRed
-                ? 'firered'
-                : isParakeet
-                  ? 'parakeet'
-                  : 'ggml',
+          : isQwenGpu
+            ? 'qwenGpu'
+            : isFunasr
+              ? 'funasr'
+              : isQwen
+                ? 'qwen'
+                : isFireRed
+                  ? 'firered'
+                  : isParakeet
+                    ? 'parakeet'
+                    : 'ggml',
       });
       if (!result?.success) {
         toast.error(
@@ -1180,7 +1188,12 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
             />
           )}
 
-          {!isLocalCli && !isFunasr && !isQwen && !isFireRed && !isParakeet && (
+          {!isLocalCli &&
+            !isQwenGpu &&
+            !isFunasr &&
+            !isQwen &&
+            !isFireRed &&
+            !isParakeet && (
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative flex-1 min-w-[180px]">
                 <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground pointer-events-none" />
@@ -1224,6 +1237,7 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
 
           {(isBuiltin ||
             isFasterWhisper ||
+            isQwenGpu ||
             isFunasr ||
             isQwen ||
             isFireRed ||
@@ -1239,15 +1253,17 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
               <span className="font-mono break-all">
                 {isFasterWhisper
                   ? systemInfo.fasterWhisperModelsPath
-                  : isFunasr
-                    ? systemInfo?.funasrModelsPath
-                    : isQwen
-                      ? systemInfo?.qwenModelsPath
-                      : isFireRed
-                        ? systemInfo?.fireRedModelsPath
-                        : isParakeet
-                          ? systemInfo?.parakeetModelsPath
-                          : systemInfo?.modelsPath}
+                  : isQwenGpu
+                    ? systemInfo?.qwenGpuModelsPath
+                    : isFunasr
+                      ? systemInfo?.funasrModelsPath
+                      : isQwen
+                        ? systemInfo?.qwenModelsPath
+                        : isFireRed
+                          ? systemInfo?.fireRedModelsPath
+                          : isParakeet
+                            ? systemInfo?.parakeetModelsPath
+                            : systemInfo?.modelsPath}
               </span>
               {modelPathSource && (
                 <Badge
@@ -1309,6 +1325,8 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
                 </p>
               )}
             </div>
+          ) : isQwenGpu ? (
+            <QwenGpuModelSection onUpdate={onUpdate} />
           ) : isFunasr ? (
             <FunasrModelSection
               recommendedModelId={sherpaRec.byFamily.funasr}

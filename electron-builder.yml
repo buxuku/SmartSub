@@ -80,6 +80,14 @@ win:
     - from: ./extraResources/python-review/
       to: ./extraResources/python-review/
       filter: ['*.py']
+    - from: ./extraResources/qwen-gpu-engine/
+      to: ./extraResources/qwen-gpu-engine/
+      filter:
+        - 'main.py'
+        - 'qwen_gpu_engine.py'
+        - 'omniasr_gpu_engine.py'
+        - 'canary_gpu_engine.py'
+        - 'firered2_gpu_engine.py'
     - from: ./extraResources/addons/
       to: ./extraResources/addons/
       filter:

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { findGpuModelSpec } from '../../../types/qwenGpuModels';
 import { resolveModelRoot, type StorageKind } from '../storagePaths';
 
 /** Installed model files are identified separately from mutable machine preferences. */
@@ -13,6 +14,7 @@ export function captureModelIdentity(
     {
       builtin: 'ggml',
       fasterWhisper: 'ct2',
+      qwenGpu: 'qwenGpu',
       funasr: 'funasr',
       qwen: 'qwen',
       fireRedAsr: 'firered',
@@ -46,6 +48,19 @@ export function captureModelIdentity(
   else {
     const selected = path.join(root, path.basename(config.model || ''));
     visit(fs.existsSync(selected) ? selected : root);
+    if (kind === 'qwenGpu') {
+      const spec = findGpuModelSpec(config.model);
+      if (
+        spec?.supportsForcedAligner &&
+        config.qwenGpuUseForcedAligner !== false
+      ) {
+        const alignerDirName = spec.alignerDirName || 'Qwen3-ForcedAligner-0.6B';
+        const sharedAlignerDir = path.join(root, alignerDirName);
+        if (fs.existsSync(sharedAlignerDir)) {
+          visit(sharedAlignerDir);
+        }
+      }
+    }
   }
   return { engine, model: config.model, root, files };
 }

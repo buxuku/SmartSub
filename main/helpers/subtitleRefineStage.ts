@@ -12,6 +12,7 @@ import type { ActivityDetail } from '../../types/taskActivity';
 
 import fs from 'fs';
 import { atomicReplaceTextFile } from './atomicFile';
+import { createExtendedProvider } from './extendedProvider';
 import { logMessage, store } from './storeManager';
 import { formatSrtContent } from './fileUtils';
 import { parseSubtitleCues } from './subtitleFormats';
@@ -188,9 +189,8 @@ export async function runSubtitleRefineStage(
     sendDegradedDone(resolution.reason || 'refine provider unresolved');
     return;
   }
-  const provider = resolution.provider;
   logMessage(
-    `refine provider resolved: ${provider.name} (${
+    `refine provider resolved: ${resolution.provider.name} (${
       resolution.source === 'follow' ? '跟随翻译服务' : '显式指定'
     })`,
     'info',
@@ -219,6 +219,20 @@ export async function runSubtitleRefineStage(
     }
     activity?.update({ phase: 'preparing', sourceSaved: true });
     const inputCount = cues.length;
+    // 自定义参数独立保存；两遍共用与翻译一致的任务配置快照。
+    const provider = await createExtendedProvider(resolution.provider);
+    if (provider.customParameters) {
+      // 仅修改精修请求副本。两遍都读取完整响应，不接受流式参数。
+      const bodyParameters = { ...provider.customParameters.bodyParameters };
+      bodyParameters.stream = false;
+      delete bodyParameters.stream_options;
+      // 断句需要纯文本；校正由服务商按结构化输出模式设置该字段并按需回退。
+      delete bodyParameters.response_format;
+      provider.customParameters = {
+        ...provider.customParameters,
+        bodyParameters,
+      };
+    }
 
     const sidecar = readWordTimelineSidecar(file.wordTimelineFile);
     const words = sidecar?.words ?? null;

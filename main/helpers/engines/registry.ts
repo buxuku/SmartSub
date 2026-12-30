@@ -1,5 +1,6 @@
 import { builtinEngineAdapter } from './builtinEngine';
 import { fasterWhisperEngineAdapter } from './fasterWhisperEngine';
+import { qwenGpuEngineAdapter } from './qwenGpuEngine';
 import { funasrEngineAdapter } from './funasrEngine';
 import { qwenEngineAdapter } from './qwenEngine';
 import { fireRedEngineAdapter } from './fireRedEngine';
@@ -12,6 +13,7 @@ import type { TranscriptionEngineAdapter } from './types';
 const adapters: TranscriptionEngineAdapter[] = [
   builtinEngineAdapter,
   fasterWhisperEngineAdapter,
+  qwenGpuEngineAdapter,
   funasrEngineAdapter,
   qwenEngineAdapter,
   fireRedEngineAdapter,

@@ -140,6 +140,20 @@ import {
   validateSpeakerDiarizationModelDir,
 } from './speakerDiarization/modelCatalog';
 import { getSpeakerDiarizationRuntime } from './speakerDiarization/runtime';
+import {
+  QWEN_GPU_ALIGNER_DIR_NAME,
+  findReusableLocalAlignerDir,
+  getInstalledQwenGpuModels,
+  getQwenGpuAlignerModelDir,
+  getQwenGpuAsrModelDir,
+  getQwenGpuBundleDir,
+  getQwenGpuModelsPath,
+  hasCompleteHfWeights,
+  isQwenGpuRuntimeInstalled,
+  readQwenGpuRuntimeManifest,
+  validateQwenGpuModelDir,
+} from './qwenGpu/paths';
+import { findGpuModelSpec } from '../../types/qwenGpuModels';
 
 let downloadingModels = new Set<string>();
 export function isModelDownloadBusy() {
@@ -154,6 +168,7 @@ type FolderImportEngine =
   | 'fireRedAsr'
   | 'parakeet'
   | 'fasterWhisper'
+  | 'qwenGpu'
   | 'tts'
   | 'speakerDiarization';
 
@@ -242,6 +257,48 @@ function resolveImportPlan(
       destDir: path.join(getTtsModelsRoot(), TTS_MODELS[id].dirName),
     };
   }
+  if (engine === 'qwenGpu') {
+    const spec = findGpuModelSpec(modelId);
+    if (!spec) return null;
+    if (spec.family === 'qwen3') {
+      const alignerDirName = spec.alignerDirName || QWEN_GPU_ALIGNER_DIR_NAME;
+      const hasReusableAligner = Boolean(findReusableLocalAlignerDir(spec.id));
+      return {
+        requiredFiles: [
+          path.join(spec.asrDirName, 'config.json'),
+          path.join(alignerDirName, 'config.json'),
+        ],
+        destDir: getQwenGpuBundleDir(spec.id),
+        validate: (dir) =>
+          validateQwenGpuModelDir(spec, dir, {
+            hasReusableAligner,
+            allowSingleAsr: true,
+          }),
+      };
+    }
+    if (spec.family === 'firered2') {
+      const reqFiles =
+        spec.arch === 'firered2-aed'
+          ? ['model.pth.tar', 'cmvn.ark', 'dict.txt', 'train_bpe1000.model']
+          : [
+              'model.pth.tar',
+              'asr_encoder.pth.tar',
+              'cmvn.ark',
+              path.join('Qwen2-7B-Instruct', 'config.json'),
+              path.join('Qwen2-7B-Instruct', 'model.safetensors'),
+            ];
+      return {
+        requiredFiles: reqFiles,
+        destDir: getQwenGpuAsrModelDir(spec.id),
+        validate: (dir) => validateQwenGpuModelDir(spec, dir),
+      };
+    }
+    return {
+      requiredFiles: ['config.json', 'model.safetensors'],
+      destDir: getQwenGpuAsrModelDir(spec.id),
+      validate: (dir) => validateQwenGpuModelDir(spec, dir),
+    };
+  }
   if (engine === 'speakerDiarization') {
     return {
       requiredFiles: [
@@ -275,6 +332,15 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
       ? {
           state: 'ready',
           version: readEngineManifest('faster-whisper')?.version,
+        }
+      : { state: 'not_installed' };
+    const qwenGpuManifest = readQwenGpuRuntimeManifest();
+    const qwenGpuRuntimeStatus: EngineStatus = isQwenGpuRuntimeInstalled()
+      ? {
+          state: 'ready',
+          version:
+            qwenGpuManifest?.engineVersion || qwenGpuManifest?.version || '1.0.0',
+          variant: qwenGpuManifest?.variant,
         }
       : { state: 'not_installed' };
     // 各模型目录来源（默认/统一目录/单独设置），供引擎页 Badge 与恢复跟随（design D8）
@@ -315,6 +381,7 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
       modelPathSources: {
         ggml: sourceOf('ggml'),
         ct2: sourceOf('ct2'),
+        qwenGpu: sourceOf('qwenGpu'),
         funasr: sourceOf('funasr'),
         qwen: sourceOf('qwen'),
         firered: sourceOf('firered'),
@@ -326,6 +393,9 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
       fasterWhisperModelsInstalled: getFasterWhisperModelsInstalled(),
       fasterWhisperModelsPath: getFasterWhisperModelsPath(),
       pythonEngineStatus,
+      qwenGpuRuntimeStatus,
+      qwenGpuModelsInstalled: getInstalledQwenGpuModels(),
+      qwenGpuModelsPath: getQwenGpuModelsPath(),
       funasrEngineInstalled: isSherpaLibInstalled(),
       funasrVadInstalled: isFunasrVadInstalled(),
       funasrAsrModelsInstalled: getInstalledFunasrAsrModels(),
@@ -355,6 +425,7 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
         modelsDirs: {
           whisper: getPath('modelsPath'),
           fasterWhisper: getFasterWhisperModelsPath(),
+          qwenGpu: getQwenGpuModelsPath(),
           funasr: getFunasrModelsRoot(),
           qwen: getQwenModelsRoot(),
           firered: getFireRedModelsRoot(),
@@ -976,13 +1047,34 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
         };
       }
 
+      // Qwen3-ASR 用户直接选中单 ASR 目录（而非父 bundle 目录）时，写入对应 asrDir 并直接共享已有 ForcedAligner
+      let effectivePlan = plan;
+      if (engine === 'qwenGpu') {
+        const gpuSpec = findGpuModelSpec(options?.modelId);
+        if (
+          gpuSpec?.family === 'qwen3' &&
+          !hasCompleteHfWeights(path.join(srcDir, gpuSpec.asrDirName)) &&
+          hasCompleteHfWeights(srcDir)
+        ) {
+          const singleAsrDir = getQwenGpuAsrModelDir(gpuSpec.id);
+          effectivePlan = {
+            requiredFiles: ['config.json', 'model.safetensors'],
+            destDir: singleAsrDir,
+            validate: (dir) =>
+              hasCompleteHfWeights(dir)
+                ? { ok: true, missing: [] }
+                : { ok: false, missing: ['config.json', 'model.safetensors'] },
+          };
+        }
+      }
+
       const transactionId = randomUUID();
-      const stagedDir = `${plan.destDir}.import-${transactionId}`;
-      const backupDir = `${plan.destDir}.backup-${transactionId}`;
+      const stagedDir = `${effectivePlan.destDir}.import-${transactionId}`;
+      const backupDir = `${effectivePlan.destDir}.backup-${transactionId}`;
       try {
         // 先复制到同父目录 staging 并复校验，失败时不触碰已有模型。
         await fse.copy(srcDir, stagedDir, { overwrite: true });
-        const post = validateImportLayout(plan, stagedDir);
+        const post = validateImportLayout(effectivePlan, stagedDir);
         if (!post.ok) {
           return {
             success: false,
@@ -996,12 +1088,14 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
           getSherpaTtsRuntime().dispose();
         } else if (engine === 'speakerDiarization') {
           getSpeakerDiarizationRuntime().dispose();
+        } else if (engine === 'qwenGpu') {
+          await shutdownPythonRuntime();
         } else if (engine !== 'fasterWhisper') {
           getSherpaAsrRuntime().dispose();
         }
         await commitStagedDirectory({
           stagedDir,
-          destDir: plan.destDir,
+          destDir: effectivePlan.destDir,
           backupDir,
           onCleanupWarning: (message) => logMessage(message, 'warning'),
         });
@@ -1025,6 +1119,7 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
         pathType?:
           | 'ggml'
           | 'ct2'
+          | 'qwenGpu'
           | 'funasr'
           | 'qwen'
           | 'firered'
@@ -1036,7 +1131,9 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
       const modelsPath =
         options?.pathType === 'ct2'
           ? getFasterWhisperModelsPath()
-          : options?.pathType === 'funasr'
+          : options?.pathType === 'qwenGpu'
+            ? getQwenGpuModelsPath()
+            : options?.pathType === 'funasr'
             ? getFunasrModelsRoot()
             : options?.pathType === 'qwen'
               ? getQwenModelsRoot()

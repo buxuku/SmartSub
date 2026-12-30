@@ -51,6 +51,11 @@ jobs:
       - name: Unit tests (engines)
         run: yarn test:engines
 
+      - name: Unit tests and packaging check (PyTorch CUDA runtime)
+        run: |
+          yarn test:qwen-gpu
+          yarn check:qwen-gpu-packaging
+
       # 显卡枚举与 stdin 管道的 EPIPE 防护；Windows 真机验证见 windows-gpu.yml
       - name: Unit tests (GPU enumeration and stdin EPIPE hardening)
         run: yarn test:gpu-enumeration

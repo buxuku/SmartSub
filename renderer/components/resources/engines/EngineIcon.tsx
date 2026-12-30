@@ -67,6 +67,27 @@ const EngineIcon: React.FC<EngineIconProps> = ({ engine, className }) => {
       </svg>
     );
   }
+  if (engine === 'qwenGpu') {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        className={className}
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="9" fill="#8B5CF6" fillOpacity={0.16} />
+        <g stroke="#8B5CF6" strokeWidth={1.7} strokeLinecap="round" fill="none">
+          <path d="M7.5 11.5v1" />
+          <path d="M10 8.5v7" />
+          <path d="M12.5 10v4" />
+        </g>
+        <path
+          d="M16.5 6.5 13.5 12h2.5l-1 5.5 3.5-6h-2.5l.5-5Z"
+          fill="#F59E0B"
+        />
+      </svg>
+    );
+  }
   if (engine === 'qwen') {
     return (
       <svg
