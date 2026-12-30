@@ -844,7 +844,15 @@
   "processing": {
     "processAgain": "重新处理",
     "configLocked": "处理中，参数暂不可修改。取消后可调整参数重新处理。",
-    "adjustAndRepeat": "可以直接调整参数后重新处理，未变化的步骤会自动复用。"
+    "adjustAndRepeat": "可以直接调整参数后重新处理，未变化的步骤会自动复用。",
+    "configLockedAppendable": "处理中参数暂不可改，可继续导入或拖入同类型文件加入当前队列。",
+    "pendingNewFilesHint": "已新增 {{count}} 个待处理任务，点击「开始任务」直接处理，已完成任务不受影响。",
+    "midRunAdded": "已中途加入 {{count}} 个任务到当前队列",
+    "midRunAddedPaused": "已加入 {{count}} 个任务，恢复运行后将自动处理",
+    "midRunMediaOnly": "当前为音视频转写任务，中途仅支持追加视频或音频文件",
+    "midRunSubtitleOnly": "当前为字幕处理任务，中途仅支持追加字幕文件",
+    "midRunImportMediaTip": "运行中可继续导入视频或音频文件加入当前队列",
+    "midRunImportSubtitleTip": "运行中可继续导入字幕文件加入当前队列"
   },
   "stageSettings": {
     "label": "处理参数",

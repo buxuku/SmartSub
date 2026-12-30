@@ -844,7 +844,15 @@
   "processing": {
     "processAgain": "Process again",
     "configLocked": "Settings are locked while processing. Cancel to change settings and start again.",
-    "adjustAndRepeat": "Adjust settings and process again. Unchanged steps are reused automatically."
+    "adjustAndRepeat": "Adjust settings and process again. Unchanged steps are reused automatically.",
+    "configLockedAppendable": "Settings are locked while running. Import or drop compatible files to append them to the active queue.",
+    "pendingNewFilesHint": "{{count}} new file(s) added. Click Start task to run them; completed files are reused automatically.",
+    "midRunAdded": "Added {{count}} file(s) to the active queue",
+    "midRunAddedPaused": "Added {{count}} file(s). They will run after resuming.",
+    "midRunMediaOnly": "Only video or audio files can be appended to an active media transcription task",
+    "midRunSubtitleOnly": "Only subtitle files can be appended to an active subtitle task",
+    "midRunImportMediaTip": "Import video or audio files into the active queue",
+    "midRunImportSubtitleTip": "Import subtitle files into the active queue"
   },
   "stageSettings": {
     "label": "Processing settings",
