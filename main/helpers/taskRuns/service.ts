@@ -275,8 +275,10 @@ export function createTaskRunService(
                 id,
                 {
                   id,
-                  // Version 2 retains rendered source SRT and provider filenames.
-                  version: id === 'exportSubtitle' ? 2 : 1,
+                  // Version 2 retains rendered source SRT and provider filenames
+                  // in export, and applies custom parameters to refinement.
+                  version:
+                    id === 'exportSubtitle' || id === 'refineSubtitle' ? 2 : 1,
                   dependencies: i ? [plan[i - 1]] : [],
                   status: 'pending',
                   progress: 0,
