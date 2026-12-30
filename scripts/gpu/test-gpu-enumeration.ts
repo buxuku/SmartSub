@@ -133,6 +133,29 @@ async function main() {
     assert.match(buildWindowsGpuProbeCommand().args[3], /DriverVersion/);
   });
 
+  await test('Windows: use active control set, keep ambiguous or inaccessible VRAM unknown', () => {
+    const gpu = 'GPU2=RTX 3060|NVIDIA|32.0\n';
+    const eight = 'VRAM=RTX 3060|8589934592\n';
+    const twelve = 'VRAM=RTX 3060|12884901888\n';
+    for (const rows of [
+      gpu + gpu + eight + twelve,
+      gpu + eight + twelve,
+      gpu + gpu + twelve,
+      gpu,
+    ]) {
+      const devices = parseWindowsGpuProbeOutput(rows);
+      assert.equal(devices.length, rows.startsWith(gpu + gpu) ? 2 : 1);
+      for (const device of devices) {
+        assert.deepEqual(device, {
+          model: 'RTX 3060',
+          vendor: 'NVIDIA',
+          driverVersion: '32.0',
+        });
+      }
+    }
+    assert.match(buildWindowsGpuProbeCommand().args[3], /CurrentControlSet/);
+  });
+
   await test('Windows VRAM probe lines attach dedicated vramMB without breaking legacy outputs', () => {
     assert.deepEqual(
       parseWindowsGpuProbeOutput(

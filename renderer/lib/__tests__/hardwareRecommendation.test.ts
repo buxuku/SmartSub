@@ -9,9 +9,25 @@ import {
 } from '../hardwareRecommendation';
 import type { GpuEnvironment } from '../../../types/addon';
 
+const cuda: NonNullable<GpuEnvironment['nvidia']> = {
+  cudaToolkit: { installed: false, version: null },
+  gpuSupport: {
+    supported: true,
+    maxCudaVersion: '12.6',
+    driverVersion: '560.0',
+  },
+  recommendation: {
+    canUseCuda: true,
+    recommendedVersion: '12.4.0',
+    needsDlls: true,
+    downloadType: 'tar.gz',
+  },
+};
+
 function makeEnv(partial: Partial<GpuEnvironment>): GpuEnvironment {
   return {
     platform: 'win32',
+    arch: 'x64',
     appleSilicon: false,
     gpus: [],
     vulkanRuntime: true,
@@ -37,6 +53,7 @@ test('filters virtual/remote display adapters and selects real RTX 5070 Ti with 
     32,
     makeEnv({
       platform: 'win32',
+      nvidia: cuda,
       gpus: [
         { name: 'GameViewer Virtual Display Adapter', vendor: 'unknown' },
         { name: 'OrayIddDriver Device', vendor: 'unknown' },
@@ -89,6 +106,7 @@ test('RTX 4060 (8GB VRAM, 16GB RAM) on Windows and Linux recommends faster-whisp
       16,
       makeEnv({
         platform,
+        nvidia: cuda,
         gpus: [
           { name: 'NVIDIA GeForce RTX 4060', vendor: 'nvidia', vramMB: 8188 },
         ],
@@ -109,6 +127,7 @@ test('RTX 3050 (4GB VRAM, 16GB RAM) steers to faster-whisper medium', () => {
   const profile = buildHardwareProfile(
     16,
     makeEnv({
+      nvidia: cuda,
       gpus: [
         { name: 'NVIDIA GeForce RTX 3050', vendor: 'nvidia', vramMB: 4096 },
       ],
@@ -187,4 +206,114 @@ test('CPU-only machine recommends sherpa engine and scales model sizes safely by
   expect(recommendBuiltinModelCategory(cpu32)).toBe('medium');
   expect(recommendFasterWhisperModelId(cpu32)).toBe('medium');
   expect(recommendSherpaModels(cpu32).byFamily.qwen).toBe('qwen3-asr-1.7b');
+});
+
+const cards = [
+  { name: 'NVIDIA A', vendor: 'nvidia', index: 0, uuid: 'GPU-A', vramMB: 4096 },
+  {
+    name: 'NVIDIA B',
+    vendor: 'nvidia',
+    index: 1,
+    uuid: 'GPU-B',
+    vramMB: 24576,
+  },
+] satisfies GpuEnvironment['gpus'];
+
+function cudaProfile(overrides: Partial<GpuEnvironment> = {}) {
+  return buildHardwareProfile(
+    32,
+    makeEnv({
+      nvidia: cuda,
+      gpus: cards,
+      vulkanRuntime: false,
+      builtinVulkanAvailable: false,
+      ...overrides,
+    }),
+  );
+}
+
+test.each([
+  { platform: 'darwin' },
+  { arch: 'arm64' },
+  { nvidia: null },
+  { nvidia: { ...cuda, gpuSupport: { ...cuda.gpuSupport, supported: false } } },
+  {
+    nvidia: {
+      ...cuda,
+      gpuSupport: { ...cuda.gpuSupport, maxCudaVersion: '11.4' },
+    },
+  },
+  {
+    nvidia: {
+      ...cuda,
+      gpuSupport: { ...cuda.gpuSupport, maxCudaVersion: null },
+    },
+  },
+  { cudaDeviceUuid: 'GPU-stale' },
+  { cudaDeviceUuid: null },
+])('does not infer CUDA acceleration from VRAM alone: %j', (overrides) => {
+  const profile = cudaProfile({ gpus: [cards[1]], ...overrides });
+  expect(profile.hasNvidiaCuda).toBe(false);
+  expect(recommendLocalEngine(profile).reasonKey).toBe('cpuOnly');
+  expect(recommendFasterWhisperModelId(profile)).toBe('medium');
+  expect(recommendBuiltinModelCategory(profile)).toBe('medium');
+  expect(recommendSherpaModels(profile).preferGpuHint).toBe(false);
+});
+
+test.each([
+  { platform: 'darwin' },
+  { vulkanRuntime: false },
+  { builtinVulkanAvailable: false },
+])(
+  'does not claim Vulkan without a supported platform, runtime and addon: %j',
+  (overrides) => {
+    const profile = buildHardwareProfile(
+      16,
+      makeEnv({
+        platform: 'linux',
+        gpus: [{ name: 'AMD Radeon', vendor: 'amd', vramMB: 12288 }],
+        ...overrides,
+      }),
+    );
+    expect(recommendLocalEngine(profile).reasonKey).toBe('cpuOnly');
+    expect(recommendBuiltinModelCategory(profile)).toBe('small');
+  },
+);
+
+test('sizes for the effective UUID, not the largest card or enumeration order', () => {
+  for (const profile of [
+    cudaProfile({ cudaDeviceUuid: 'GPU-a' }),
+    cudaProfile({ gpus: [...cards].reverse() }),
+  ]) {
+    expect(profile.gpuName).toBe('NVIDIA A');
+    expect(recommendFasterWhisperModelId(profile)).toBe('medium');
+    expect(recommendBuiltinModelCategory(profile)).toBe('medium');
+  }
+  expect(
+    recommendFasterWhisperModelId(cudaProfile({ cudaDeviceUuid: 'GPU-b' })),
+  ).toBe('large-v3');
+});
+
+test('unknown VRAM cannot justify a large model; low VRAM does not imply Vulkan or no CUDA', () => {
+  const unknown = cudaProfile({
+    gpus: [cards[1], { ...cards[0], vramMB: undefined }],
+  });
+  expect(recommendLocalEngine(unknown).reasonKey).toBe('cpuOnly');
+  expect(recommendFasterWhisperModelId(unknown)).toBe('medium');
+  expect(recommendBuiltinModelCategory(unknown)).toBe('medium');
+  const low = cudaProfile({ gpus: [{ ...cards[0], vramMB: 2048 }] });
+  expect(low.hasNvidiaCuda).toBe(true);
+  expect(recommendLocalEngine(low).reasonKey).toBe('cpuOnly');
+  expect(recommendFasterWhisperModelId(low)).toBe('tiny');
+});
+
+test('whisper.cpp addon compatibility does not decide CT2 support', () => {
+  const profile = cudaProfile({
+    cudaDeviceUuid: 'GPU-B',
+    vulkanRuntime: true,
+    builtinVulkanAvailable: true,
+    builtinCudaIncompatible: true,
+  });
+  expect(recommendFasterWhisperModelId(profile)).toBe('large-v3');
+  expect(recommendBuiltinModelCategory(profile)).toBe('medium');
 });

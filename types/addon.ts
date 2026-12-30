@@ -179,6 +179,12 @@ export interface CudaEnvironment {
 export interface GpuEnvironment {
   /** 有效平台（含 dev 模拟） */
   platform: string;
+  /** 应用进程架构，区分实际发布的加速包。 */
+  arch?: string;
+  /** 逻辑设备 0 对应的 UUID；undefined 为自动，null 为禁用或无法确认。 */
+  cudaDeviceUuid?: string | null;
+  /** 仅用于内置 whisper.cpp；不代表 CT2 运行时的要求。 */
+  builtinCudaIncompatible?: boolean;
   /** 是否 Apple Silicon（darwin+arm64；渲染层区分 mac 加速能力用） */
   appleSilicon: boolean;
   /** 枚举到的显卡；NVIDIA 项在可用时包含 nvidia-smi 索引与 UUID */

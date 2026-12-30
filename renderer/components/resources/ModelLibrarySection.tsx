@@ -1084,7 +1084,11 @@ const ModelLibrarySection: React.FC<ModelLibrarySectionProps> = ({
     ? systemInfo?.modelsInstalled?.includes(recommendedModel.name.toLowerCase())
     : false;
   const basis = effectiveHardwareLoaded
-    ? formatHardwareBasisText(effectiveProfile, t)
+    ? formatHardwareBasisText(
+        effectiveProfile,
+        t,
+        isFasterWhisper ? effectiveProfile.hasNvidiaCuda : effectiveProfile.hasGpuAccel,
+      )
     : null;
 
   const fwCatalog = fasterWhisperModels as FasterWhisperModelEntry[];

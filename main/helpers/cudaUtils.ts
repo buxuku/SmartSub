@@ -29,9 +29,13 @@ import type {
 } from '../../types/addon';
 import { AVAILABLE_CUDA_VERSIONS } from '../../types/addon';
 import { isCudaToolkitCompatible } from '../../types/cudaToolkitCompatibility';
-import { parseNvidiaSmiGpuList } from '../../types/gpuDevice';
+import {
+  parseNvidiaSmiGpuList,
+  resolveSelectedCudaGpu,
+} from '../../types/gpuDevice';
 import {
   attachComputeCapabilities,
+  findCudaIncompatibility,
   parseNvidiaSmiComputeCaps,
 } from './crash/cudaCompat';
 
@@ -606,13 +610,15 @@ async function detectGpus(): Promise<GpuInfo[]> {
     if (nvidiaGpus.length === 0) return genericGpus;
     const mergedNvidia = nvidiaGpus.map((nv) => {
       if (nv.vramMB) return nv;
-      const fallback = genericGpus.find(
-        (g) =>
-          g.vendor === 'nvidia' &&
-          g.vramMB &&
-          g.name.toLowerCase() === nv.name.toLowerCase(),
-      );
-      return fallback?.vramMB ? { ...nv, vramMB: fallback.vramMB } : nv;
+      // 只有两边的型号都唯一时才能按名称补齐；UUID 显存优先。
+      const matches = (gpu: GpuInfo) =>
+        gpu.vendor === 'nvidia' &&
+        gpu.name.toLowerCase() === nv.name.toLowerCase();
+      if (nvidiaGpus.filter(matches).length !== 1) return nv;
+      const fallback = genericGpus.filter(matches);
+      return fallback.length === 1 && fallback[0].vramMB
+        ? { ...nv, vramMB: fallback[0].vramMB }
+        : nv;
     });
     return [
       ...mergedNvidia,
@@ -684,8 +690,22 @@ async function probeGpuEnvironment(): Promise<GpuEnvironment> {
     (hasNvidia || gpus.length === 0 || !!getDevSimulationConfig()?.enabled);
   const nvidia = shouldProbeNvidia ? await getCudaEnvironment() : null;
 
+  // 读取启动时已应用（或继承）的可见性，不用尚未重启生效的设置。
+  // CUDA 数字序号不一定等于 nvidia-smi index；无法映射时不猜测。
+  const visible = process.env.CUDA_VISIBLE_DEVICES;
+  const cudaDeviceUuid =
+    visible === undefined
+      ? undefined
+      : (resolveSelectedCudaGpu(gpus, visible.split(',')[0])?.uuid ?? null);
   const environment: GpuEnvironment = {
     platform,
+    arch: process.arch,
+    cudaDeviceUuid,
+    builtinCudaIncompatible: !!findCudaIncompatibility(
+      nvidia?.recommendation.recommendedVersion ?? null,
+      gpus,
+      cudaDeviceUuid,
+    ),
     appleSilicon: isAppleSilicon(),
     gpus,
     vulkanRuntime,
