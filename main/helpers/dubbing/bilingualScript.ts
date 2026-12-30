@@ -6,6 +6,7 @@ import type {
 import type { BilingualCueDisplay } from '../../../types/dubbing';
 import { subtitleOutputFilesToSave } from '../../../types/subtitleOutput';
 import { normalizeTtsLanguage } from '../../../types/ttsLanguage';
+import { isBilingualDuplicate } from '../subtitleLayout';
 import { alignSidecarCues, normalizeForCompare } from './speakerMetadata';
 
 /**
@@ -157,6 +158,23 @@ export function resolveDubbingScript(
       ? locateTranslation(lines, order, sidecarCue.source, sidecarCue.target)
       : undefined;
     if (!range) {
+      // Deduplication leaves only the target, possibly wrapped, after the
+      // speaker label. Never strip brackets unless the whole target matches.
+      const speakerPrefix = lines[0].match(/^\[[^\]\r\n]+\]\s+/u)?.[0];
+      if (
+        speakerPrefix &&
+        sidecarCue &&
+        isBilingualDuplicate(sidecarCue.source, sidecarCue.target)
+      ) {
+        const text = lines.join(' ');
+        const target = text.slice(speakerPrefix.length);
+        if (squash(target) === squash(sidecarCue.target)) {
+          return {
+            text: order === 'sourceAndTranslate' ? target : text,
+            display: { lines, from: 0, to: lines.length, speakerPrefix },
+          };
+        }
+      }
       unresolved.push(index);
       return { text: flatten(cue.text) };
     }
@@ -188,8 +206,12 @@ export function composeDisplayText(cue: {
   const { display } = cue;
   if (!display) return cue.text;
   const spoken = display.lines.slice(display.from, display.to).join(' ');
-  if (cue.text === spoken) return display.lines.join('\n');
-  const edited = flatten(cue.text);
+  const prefix = display.speakerPrefix;
+  if (cue.text === spoken || (prefix && prefix + cue.text === spoken)) {
+    return display.lines.join('\n');
+  }
+  let edited = flatten(cue.text);
+  if (prefix && edited && !edited.startsWith(prefix)) edited = prefix + edited;
   return [
     ...display.lines.slice(0, display.from),
     ...(edited ? [edited] : []),
