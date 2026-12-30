@@ -200,7 +200,7 @@ function createBaseParams(text: string | string[], provider: OpenAIProvider) {
   const userPrompt = Array.isArray(text) ? text.join('\n') : text;
 
   const baseParams = {
-    model: provider.modelName || 'gpt-3.5-turbo',
+    model: provider.modelName,
     messages: [
       { role: 'system', content: sysPrompt },
       { role: 'user', content: userPrompt },
@@ -314,6 +314,12 @@ export async function translateWithOpenAI(
 ): Promise<string | undefined> {
   if (!provider.apiKey) {
     throw new Error('OpenAI API key is required');
+  }
+  // 不回退到内置默认型号：默认型号会被服务商下线，且自定义端点未必提供它
+  if (!provider.modelName?.trim()) {
+    throw new Error(
+      'Missing configuration: model name is required, set Model Name for this translation service',
+    );
   }
   const normalizedApiUrl = normalizeOpenAIBaseURL(provider.apiUrl);
   try {
