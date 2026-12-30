@@ -19,7 +19,7 @@ import { TaskCancelledError } from '../taskContext';
 type ExecutorGroup = 'pySidecar' | 'sherpaWorker';
 
 function executorGroupOf(engine: TranscriptionEngine): ExecutorGroup | null {
-  if (engine === 'fasterWhisper') return 'pySidecar';
+  if (engine === 'fasterWhisper' || engine === 'qwenGpu') return 'pySidecar';
   if (
     engine === 'funasr' ||
     engine === 'qwen' ||

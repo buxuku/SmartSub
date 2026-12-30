@@ -18,6 +18,8 @@
     "format": "prettier --write .",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:jassub-guard": "node scripts/check-jassub-worker-guard.mjs",
+    "check:qwen-gpu-packaging": "node scripts/check-qwen-gpu-packaging.mjs",
+    "test:qwen-gpu": "node --import tsx --test scripts/qwen-gpu/*.test.ts",
     "test:launchpad-import": "node scripts/test-launchpad-import.cjs",
     "test:pro-baseline": "node scripts/test-pro-baseline.mjs",
     "test:proofread-reliability": "tsx --tsconfig renderer/tsconfig.json scripts/test-proofread-reliability.tsx",
