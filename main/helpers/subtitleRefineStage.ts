@@ -220,21 +220,19 @@ export async function runSubtitleRefineStage(
     activity?.update({ phase: 'preparing', sourceSaved: true });
     const inputCount = cues.length;
     // 自定义参数独立保存；两遍共用与翻译一致的任务配置快照。
-    const extended = await createExtendedProvider(resolution.provider);
-    // Both refinement runners read a complete response, not an SSE stream.
-    // Keep the saved task/provider configuration unchanged for other consumers.
-    const provider = extended.customParameters
-      ? {
-          ...extended,
-          customParameters: {
-            ...extended.customParameters,
-            bodyParameters: {
-              ...extended.customParameters.bodyParameters,
-              stream: false,
-            },
-          },
-        }
-      : extended;
+    const provider = await createExtendedProvider(resolution.provider);
+    if (provider.customParameters) {
+      // 仅修改精修请求副本。两遍都读取完整响应，不接受流式参数。
+      const bodyParameters = { ...provider.customParameters.bodyParameters };
+      bodyParameters.stream = false;
+      delete bodyParameters.stream_options;
+      // 断句需要纯文本；校正由服务商按结构化输出模式设置该字段并按需回退。
+      delete bodyParameters.response_format;
+      provider.customParameters = {
+        ...provider.customParameters,
+        bodyParameters,
+      };
+    }
 
     const sidecar = readWordTimelineSidecar(file.wordTimelineFile);
     const words = sidecar?.words ?? null;

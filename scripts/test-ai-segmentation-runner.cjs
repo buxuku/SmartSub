@@ -1078,19 +1078,50 @@ test('limits do not disturb a healthy request', async () => {
   }
 });
 
-test('task refinement sends saved custom parameters in both passes', async () => {
+test('task refinement keeps custom parameters but controls streaming and output format', async () => {
   const requests = [];
   const transcript = 'The test is ready';
   const server = await startServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    const { model, messages, temperature, stream } = JSON.parse(body);
+    const {
+      model,
+      messages,
+      temperature,
+      top_p,
+      stream,
+      stream_options,
+      response_format,
+    } = JSON.parse(body);
     const pass = messages.some((message) =>
       message.content.includes('subtitle segmentation expert'),
     )
       ? 'segmentation'
       : 'correction';
-    requests.push([pass, model, req.headers['x-fixture'], temperature, stream]);
+    requests.push({
+      pass,
+      model,
+      header: req.headers['x-fixture'],
+      temperature,
+      top_p,
+      stream,
+      stream_options,
+      format: response_format?.type ?? response_format,
+    });
+    // Reject streaming options on non-streaming requests, and simulate a
+    // provider without structured output support for the explicit selection.
+    if (
+      (!stream && stream_options !== undefined) ||
+      (model === 'explicit' && response_format !== undefined)
+    ) {
+      const message =
+        stream_options !== undefined
+          ? 'stream_options requires stream: true'
+          : 'response_format is not supported';
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message } }));
+      return;
+    }
     const answer =
       pass === 'segmentation'
         ? transcript
@@ -1131,36 +1162,53 @@ test('task refinement sends saved custom parameters in both passes', async () =>
       type: 'openai',
       isAi: true,
       modelName: id,
+      structuredOutput: id === 'unconfigured' ? 'disabled' : 'json_schema',
     }));
-    const save = (id, header, temperature) =>
+    const save = (id, header, temperature, extra) =>
       configurationManager.saveConfiguration(id, {
         headerParameters: { 'X-Fixture': header },
-        bodyParameters: { temperature, stream: true },
+        bodyParameters: { temperature, top_p: 0.85, stream: true, ...extra },
         configVersion: '1.2.0',
         lastModified: 1,
       });
-    await save('translation', 'follow', 0.7);
-    await save('explicit', 'explicit-before', 0.8);
+    const streaming = { stream_options: { include_usage: true } };
+    const json = { response_format: { type: 'json_object' } };
+    await save('translation', 'follow', 0.7, streaming);
+    await save('explicit', 'explicit-before', 0.8, { ...streaming, ...json });
     const frozen = configurationManager.getTaskSnapshot();
-    await save('explicit', 'explicit-after', 0.9);
+    const originalFrozen = structuredClone(frozen);
+    await save('explicit', 'explicit-after', 0.9, json);
+    const saved = configurationManager.getTaskSnapshot();
     const srtFile = path.join(refineUserData, 'generated.srt');
-    const expected = [];
+    const fallback = ['json_schema', 'json_object', undefined];
     for (const fixture of [
-      { id: 'translation', header: 'follow', temperature: 0.7 },
+      {
+        id: 'translation',
+        header: 'follow',
+        temperature: 0.7,
+        correctionFormats: ['json_schema'],
+      },
       {
         id: 'explicit',
         setting: 'explicit',
         header: 'explicit-after',
         temperature: 0.9,
+        correctionFormats: fallback,
       },
       {
         id: 'explicit',
         setting: 'explicit',
         header: 'explicit-before',
         temperature: 0.8,
+        correctionFormats: fallback,
         context: { resolvedConfig: { providerParameters: frozen } },
       },
-      { id: 'unconfigured', setting: 'unconfigured', temperature: 0.3 },
+      {
+        id: 'unconfigured',
+        setting: 'unconfigured',
+        temperature: 0.3,
+        correctionFormats: [undefined],
+      },
     ]) {
       const before = requests.length;
       await fs.promises.writeFile(
@@ -1178,29 +1226,30 @@ test('task refinement sends saved custom parameters in both passes', async () =>
         }),
       );
       assert.equal(file.refineSubtitle, 'done');
+      const common = {
+        model: fixture.id,
+        header: fixture.header,
+        temperature: fixture.temperature,
+        top_p: fixture.id === 'unconfigured' ? undefined : 0.85,
+        stream: false,
+        stream_options: undefined,
+      };
+      assert.deepEqual(requests.slice(before), [
+        { ...common, pass: 'segmentation', format: undefined },
+        ...fixture.correctionFormats.map((format) => ({
+          ...common,
+          pass: 'correction',
+          format,
+        })),
+      ]);
       assert.equal(file.refineSubtitleError, undefined);
-      assert.deepEqual(
-        requests.slice(before).map(([pass]) => pass),
-        ['segmentation', 'correction'],
-      );
       assert.match(
         await fs.promises.readFile(srtFile, 'utf8'),
         /The test is ready\./,
       );
-      for (const pass of ['segmentation', 'correction']) {
-        expected.push([
-          pass,
-          fixture.id,
-          fixture.header,
-          fixture.temperature,
-          false,
-        ]);
-      }
     }
-    assert.deepEqual(requests, expected);
-    assert.equal(frozen.explicit.bodyParameters.stream, true);
-    const saved = await configurationManager.getConfiguration('explicit');
-    assert.equal(saved.bodyParameters.stream, true);
+    assert.deepEqual(frozen, originalFrozen);
+    assert.deepEqual(configurationManager.getTaskSnapshot(), saved);
   } finally {
     refineProviders = [];
     await server.close();
