@@ -186,6 +186,10 @@ class Platforms(RoutingTest):
     def test_default_and_site(self):
         for path in ['package-lock.json', 'yarn.lock', '.npmrc', '.github/ci/plan.py',
                      'electron-builder.yml', 'new/runtime.ts', 'tsconfig.json']:
-            self.assertEqual(self.classify(path), plan.FULL)
+            result = self.classify(path)
+            self.assertTrue(all(result[k] for k in ['app', 'docs', 'automation', 'cross_platform',
+                                                    'ffmpeg', 'crash']), path)
+        self.assertEqual(self.classify('new/runtime.ts'), plan.FULL)
+        self.assertEqual(self.classify('.github/ci/plan.py'), plan.FULL)
         docs = self.classify('docs/docs/site.md')
         self.assertEqual({key for key in docs if docs[key] and key != 'cross_platform'}, {'docs'})

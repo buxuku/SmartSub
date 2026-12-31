@@ -180,18 +180,26 @@ def plan(paths, base, head, event):
 
     app = not all(p.startswith(SITE) for p in paths)
     docs = not all(is_app(p) for p in paths)
-    # Fail closed for unknown locations, toolchains, lockfiles and routing changes.
-    known = {'package.json', '.github/workflows/windows-driveroot.yml',
-             '.github/workflows/windows-gpu.yml', '.github/workflows/windows-nonascii.yml',
-             '.github/workflows/crash-diagnostics.yml', '.github/workflows/automation.yml',
-             '.github/workflows/ffmpeg-compatibility.yml'}
+    # Shared install/build inputs keep automation + Crash on PR and media on
+    # PR/main. Don't fan a lockfile alone out to six unrelated Windows jobs.
+    shared = {'yarn.lock', 'package-lock.json', 'pnpm-lock.yaml', '.npmrc', 'tsconfig.json',
+              'nextron.config.js', 'electron-builder.yml', 'renderer/tsconfig.json',
+              'renderer/next.config.js'}
+    dependency = not paths.isdisjoint(shared)
+    known = shared | {
+        'package.json', 'jest.config.cjs', 'vercel.json', '.github/workflows/windows-driveroot.yml',
+        '.github/workflows/windows-gpu.yml', '.github/workflows/windows-nonascii.yml',
+        '.github/workflows/crash-diagnostics.yml', '.github/workflows/automation.yml',
+        '.github/workflows/ffmpeg-compatibility.yml',
+    }
     if not paths or any(not is_app(p) and p not in known and
                         not p.startswith(('docs/', 'scripts/', 'assets/')) for p in paths):
         return FULL
 
     pr = event == 'pull_request'
-    automation = pr and hit(('automation/', 'main/', 'types/', 'renderer/', 'scripts/',
-                             'extraResources/', 'resources/', 'package', '.github/workflows/automation.yml'))
+    automation = pr and (dependency or hit((
+        'automation/', 'main/', 'types/', 'renderer/', 'scripts/', 'extraResources/',
+        'resources/', 'package', '.github/workflows/automation.yml')))
     limited = automation and request_only(paths, base, head)
     skip_media = limited or all(
         p in NON_MEDIA or p.startswith(('docs/docs/', 'renderer/public/images/providers/'))
@@ -202,9 +210,10 @@ def plan(paths, base, head, event):
                     *sorted(paths & NON_MEDIA)).decode()
         skip_media = not re.search(r'ffmpeg|ffprobe|audioProcessor|mediaStream|Binary files ',
                                    delta, re.I)
-    crash = pr and (hit(CRASH) or ('package.json' in paths and not unrelated_scripts(base, head)))
+    crash = pr and (dependency or hit(CRASH) or
+                    ('package.json' in paths and not unrelated_scripts(base, head)))
     return dict(app=app, docs=docs, automation=automation, cross_platform=not limited,
-                ffmpeg=hit(MEDIA) and not skip_media, crash=crash, gpu=hit(GPU),
+                ffmpeg=dependency or (hit(MEDIA) and not skip_media), crash=crash, gpu=hit(GPU),
                 driveroot=hit(DRIVE_ROOT), nonascii=hit(NON_ASCII))
 
 
