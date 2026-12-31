@@ -70,6 +70,7 @@ import http from 'http';
 import os from 'os';
 import nodePath from 'path';
 import {
+  createFunasrInstallCheck,
   getFunasrAsrModelIds,
   resolveFunasrAsrSelection,
   FUNASR_MODELS,
@@ -2179,6 +2180,53 @@ eq(
     ['decoder.int8.onnx'],
     'import: exact-size validation reports wrong-sized files',
   );
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// --- FunASR 安装：重复目标不能覆盖备份；时间戳变化不能代表安装完成 ---
+for (const id of ['sensevoice-small', 'paraformer-zh'] as const) {
+  const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'funasr-race-'));
+  const stage = fs.mkdtempSync(nodePath.join(tmp, '.download-'));
+  const names = FUNASR_MODELS[id].requiredFiles;
+  const [weights, tokens] = names.map((name) => nodePath.join(tmp, name));
+  const staged = nodePath.join(stage, names[0]);
+  fs.writeFileSync(weights, 'x');
+  fs.writeFileSync(tokens, 'symbols');
+  fs.writeFileSync(staged, 'new weights');
+  let rejected = false;
+  try {
+    commitStagedFiles(stage, tmp, [names[0], names[0]]);
+  } catch {
+    rejected = true;
+  }
+  eq(rejected, true, `${id}: reject duplicate destinations`);
+  eq(fs.readFileSync(weights, 'utf8'), 'x', `${id}: preserve old weights`);
+  eq(fs.existsSync(staged), true, `${id}: reject before the first rename`);
+
+  const model = { path: names[0], size: 11 };
+  const vocab = { path: names[1], size: 7 };
+  for (const invalid of [
+    [model, model, vocab],
+    [model],
+    [model, { ...vocab, size: 0 }],
+  ]) {
+    let invalidTree = false;
+    try {
+      createFunasrInstallCheck(tmp, names, invalid);
+    } catch {
+      invalidTree = true;
+    }
+    eq(invalidTree, true, `${id}: reject invalid manifest before downloading`);
+  }
+
+  const matches = createFunasrInstallCheck(tmp, names, [model, vocab]);
+  fs.utimesSync(tokens, 42, 42);
+  eq(matches(), false, `${id}: touching tokens cannot validate short weights`);
+  fs.writeFileSync(weights, 'new weights');
+  fs.writeFileSync(tokens, 'x');
+  eq(matches(), false, `${id}: also require the full vocabulary`);
+  fs.writeFileSync(tokens, 'symbols');
+  eq(matches(), true, `${id}: accept a complete concurrent installation`);
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 

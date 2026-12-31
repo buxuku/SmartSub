@@ -7,6 +7,7 @@ import { logMessage } from './storeManager';
 import type { ModelDownloadProgress } from './modelDownloader';
 import {
   FUNASR_MODELS,
+  createFunasrInstallCheck,
   FunasrModelId,
   getFunasrModelDir,
   getFunasrFileUrls,
@@ -111,21 +112,6 @@ export class FunasrModelDownloader {
       return true;
     if (linked) throw new Error('Cannot install into a linked model directory');
 
-    // 手动重试可能要修复旧版遗留的非空短文件。仅在下载期间另一个实例
-    // 已经完成安装时跳过替换，否则仍按远端清单逐项核对。
-    const snapshot = () =>
-      JSON.stringify(
-        spec.requiredFiles.map((name) => {
-          const file = fs.statSync(path.join(destDir, name), {
-            throwIfNoEntry: false,
-          });
-          return file && [file.ino, file.size, file.mtimeMs, file.ctimeMs];
-        }),
-      );
-    const initial = installed ? snapshot() : undefined;
-    const installedElsewhere = () =>
-      isFunasrModelInstalled(id) && (!initial || initial !== snapshot());
-
     const key = getFunasrProgressKey(id);
     this.currentKey = key;
     this.abortController = new AbortController();
@@ -152,8 +138,9 @@ export class FunasrModelDownloader {
     let lastError: unknown = null;
     for (const base of getHosts(source)) {
       let committing = false;
+      // 文件时间变化不能证明另一实例已完成安装。每个镜像只按自己的完整清单核验。
+      let matchesManifest = () => false;
       try {
-        if (installedElsewhere()) return complete();
         const info = await fetchJson<{ sha?: string }>(
           `${base}/api/models/${spec.repo}`,
           { signal, headers },
@@ -168,12 +155,13 @@ export class FunasrModelDownloader {
             e.type === 'file' &&
             e.path &&
             !e.path.startsWith('.') &&
-            (e.size ?? 0) > 0 &&
             (!spec.keepFiles || spec.keepFiles.includes(e.path)),
         );
-        if (!spec.requiredFiles.every((p) => files.some((f) => f.path === p))) {
-          throw new Error('incomplete model tree');
-        }
+        matchesManifest = createFunasrInstallCheck(
+          destDir,
+          spec.requiredFiles,
+          files,
+        );
 
         const total = files.reduce((s, f) => s + (f.size ?? 0), 0);
         let downloaded = 0;
@@ -186,7 +174,7 @@ export class FunasrModelDownloader {
         });
 
         // 先校验整批文件再替换，避免镜像的短响应或取消操作留下“已安装”的残缺模型。
-        if (installedElsewhere()) return complete();
+        if (matchesManifest()) return complete();
         if (!fs.lstatSync(destDir).isDirectory())
           throw new Error('Cannot install into a linked model directory');
         const pending: string[] = [];
@@ -228,7 +216,7 @@ export class FunasrModelDownloader {
             this.update({ downloaded });
           }
           if (signal.aborted) throw new Error('Download cancelled');
-          if (installedElsewhere()) return complete();
+          if (matchesManifest()) return complete();
           committing = true;
           commitStagedFiles(staging, destDir, pending);
         } finally {
@@ -239,10 +227,10 @@ export class FunasrModelDownloader {
           });
         }
 
-        // 全部下完后校验关键文件齐全。
-        if (!isFunasrModelInstalled(id)) {
+        // 提交期间其它实例也可能改写未下载的文件。
+        if (!matchesManifest()) {
           throw new Error(
-            `download finished but required files missing for ${id}: ${spec.requiredFiles.join(', ')}`,
+            `download finished but required files missing or invalid for ${id}: ${spec.requiredFiles.join(', ')}`,
           );
         }
         logMessage(`funasr model ${id} downloaded from ${base}`, 'info');
@@ -257,7 +245,7 @@ export class FunasrModelDownloader {
           throw error;
         }
         if (committing) break;
-        if (installedElsewhere()) return complete();
+        if (matchesManifest()) return complete();
         logMessage(`funasr model ${id} from ${base} failed: ${msg}`, 'warning');
       }
     }

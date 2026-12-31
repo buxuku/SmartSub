@@ -36,13 +36,20 @@ export interface ModelFileSizeExpectation {
 export function validateModelLayout(
   srcDir: string,
   requiredFiles: readonly string[],
-  { followSymlinks = false } = {},
+  {
+    followSymlinks = false,
+    expectedSizes,
+  }: {
+    followSymlinks?: boolean;
+    expectedSizes?: ReadonlyMap<string, number>;
+  } = {},
 ): LayoutCheckResult {
   const missing = requiredFiles.filter((rel) => {
     try {
       const file = path.join(srcDir, rel);
       const stat = followSymlinks ? fs.statSync(file) : fs.lstatSync(file);
       if (!stat.isFile() || stat.size === 0) return true;
+      if (expectedSizes && expectedSizes.get(rel) !== stat.size) return true;
       // 只读取可能是 LFS 指针的小文件，不按固定大小判断不同版本的权重。
       return (
         stat.size <= 1024 &&

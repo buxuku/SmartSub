@@ -66,8 +66,12 @@ export function commitStagedFiles(
   if (!fs.lstatSync(destDir).isDirectory()) {
     throw new Error('Cannot install into a linked model directory');
   }
+  // 同一目标不能备份两次，否则第二次会覆盖原文件，导致回滚丢失数据。
+  const targets = new Set<string>();
   const plan = names.map((name) => {
     const dest = path.join(destDir, name);
+    if (targets.has(dest)) throw new Error(`Duplicate model file: ${name}`);
+    targets.add(dest);
     const old = fs.lstatSync(dest, { throwIfNoEntry: false });
     if (old && !old.isFile() && !old.isSymbolicLink()) {
       throw new Error(`Not a model file: ${dest}`);
