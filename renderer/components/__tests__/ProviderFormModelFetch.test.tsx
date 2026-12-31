@@ -196,19 +196,85 @@ test('re-entering a key keeps stale models invalid until a new request on blur',
   expect(screen.getByRole('option')).toHaveTextContent('new-model');
 });
 
+const ollamaFields = PROVIDER_TYPES.find(
+  (type) => type.id === 'ollama',
+)!.fields.filter((field) => field.key === 'modelName');
+const ollamaTags = (name: string) => ({ data: { models: [{ name }] } });
+
+function ollamaForm(apiUrl: string) {
+  return (
+    <ProviderForm
+      {...baseProps}
+      fields={ollamaFields}
+      providerId="ollama"
+      values={{ type: 'ollama', apiUrl }}
+    />
+  );
+}
+
 test('Ollama still loads models without an API key', async () => {
-  (axios.get as jest.Mock).mockResolvedValueOnce({
-    data: { models: [{ name: 'llama' }] },
-  });
+  (axios.get as jest.Mock).mockResolvedValueOnce(ollamaTags('llama'));
   await act(async () => {
-    render(
-      <ProviderForm
-        {...baseProps}
-        values={{ type: 'ollama', apiUrl: 'http://local.test' }}
-      />,
-    );
+    render(ollamaForm('http://local.test'));
   });
-  expect(axios.get).toHaveBeenCalledWith('http://local.test/api/tags');
+  expect(axios.get).toHaveBeenCalledWith('http://local.test/api/tags', {
+    signal: expect.any(AbortSignal),
+  });
   fireEvent.click(screen.getByRole('combobox'));
   expect(screen.getByRole('option')).toHaveTextContent('llama');
 });
+
+test('Ollama keeps the fallback options when the current request fails', async () => {
+  (axios.get as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  await act(async () => {
+    render(ollamaForm('http://local.test/api/chat'));
+  });
+  fireEvent.click(screen.getByRole('combobox'));
+  expect(
+    screen.getAllByRole('option').map((option) => option.textContent),
+  ).toEqual(['llama2', 'mistral', 'gemma']);
+});
+
+test.each(['success', 'failure'])(
+  'a late Ollama %s cannot overwrite models from the current endpoint',
+  async (result) => {
+    const first = deferred<ReturnType<typeof ollamaTags>>();
+    (axios.get as jest.Mock)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(ollamaTags('qwen3:4b'));
+    const view = render(ollamaForm('http://a.test/api/chat'));
+    await act(async () => view.rerender(ollamaForm('http://b.test/api/chat')));
+    expect((axios.get as jest.Mock).mock.calls.map(([url]) => url)).toEqual([
+      'http://a.test/api/tags',
+      'http://b.test/api/tags',
+    ]);
+    await act(async () => {
+      if (result === 'success') first.resolve(ollamaTags('old:7b'));
+      else first.reject(new Error('offline'));
+    });
+
+    fireEvent.click(screen.getByRole('combobox'));
+    fireEvent.click(screen.getByRole('option', { name: 'qwen3:4b' }));
+    expect(baseProps.onChange).toHaveBeenCalledWith('modelName', 'qwen3:4b');
+  },
+);
+
+test.each(['before', 'after'])(
+  'clearing the Ollama URL discards models returned %s the change',
+  async (timing) => {
+    const request = deferred<ReturnType<typeof ollamaTags>>();
+    (axios.get as jest.Mock).mockReturnValueOnce(request.promise);
+    const view = render(ollamaForm('http://a.test/api/chat'));
+    const respond = () =>
+      act(async () => request.resolve(ollamaTags('old:7b')));
+    if (timing === 'before') await respond();
+    view.rerender(ollamaForm(''));
+    if (timing === 'after') await respond();
+
+    expect(axios.get).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('combobox'));
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    expect(baseProps.onChange).not.toHaveBeenCalled();
+  },
+);
