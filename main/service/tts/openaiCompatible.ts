@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
-import type {
-  TtsProvider,
-  TtsSegmentRequest,
+import {
+  isDirectOpenAiTts,
+  isTtsSpeechModelSupported,
+  type TtsProvider,
+  type TtsSegmentRequest,
 } from '../../../types/ttsProvider';
 import type { TtsSynthesizeResult } from './types';
 import { streamPreviewAudio } from './previewStream';
@@ -81,7 +83,14 @@ export async function synthesizeWithOpenAiCompatible(
   const base = normalizeTtsBaseURL(provider.apiUrl);
   const apiKey = String(provider.apiKey ?? '').trim();
   if (!apiKey) throw new Error('Cloud TTS: API key is required');
-  const model = String(provider.model ?? 'tts-1').trim() || 'tts-1';
+  const model = String(provider.model ?? '').trim();
+  if (!isTtsSpeechModelSupported(base, model)) {
+    throw new Error(
+      isDirectOpenAiTts(base)
+        ? 'OpenAI TTS: No supported /audio/speech model selected. Legacy models shut down on 2027-01-06. Realtime requires a different API. Choose another dubbing provider.'
+        : 'Cloud TTS: Enter a model supported by this provider’s /audio/speech endpoint.',
+    );
+  }
   const timeoutMs = toPositiveNumber(provider.requestTimeoutSec, 60) * 1000;
 
   const signals = [AbortSignal.timeout(timeoutMs)];

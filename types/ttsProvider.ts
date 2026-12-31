@@ -69,10 +69,10 @@ export type TtsProviderType = {
   unstable?: boolean;
   /**
    * 支持经服务商 API 在线拉取音色清单（配置面板出现「拉取音色」）：
-   * - replace：清单替换为账号实际可用集并回填名称（ElevenLabs，账号音色少）；
+   * - choose：从当前账号拉取候选，用户选择后才加入清单（ElevenLabs）；
    * - label：仅为当前清单回填名称映射、不动清单（Azure，全量 700+ 不宜灌入）。
    */
-  voiceListMode?: 'replace' | 'label';
+  voiceListMode?: 'choose' | 'label';
   /** 音色/语音库官方文档链接（配置面板出现「音色文档」外链）。 */
   docsUrl?: string;
 };
@@ -94,6 +94,40 @@ export const TTS_AZURE_SPEECH = 'azureSpeech';
 export const TTS_ELEVENLABS = 'elevenlabs';
 export const TTS_VOLCENGINE = 'volcengine';
 export const TTS_XIAOMI_MIMO = 'xiaomiMimo';
+
+/** Only the actual API host determines the protocol, never presetId or a URL substring. */
+export function isDirectOpenAiTts(apiUrl: string | undefined): boolean {
+  try {
+    const host = new URL(apiUrl ?? '').hostname.replace(/\.$/, '');
+    return host === 'api.openai.com' || host.endsWith('.api.openai.com');
+  } catch {
+    return false; // URL validation belongs to normalizeTtsBaseURL.
+  }
+}
+
+// https://developers.openai.com/api/docs/deprecations — the replacement uses
+// Realtime, not /audio/speech. Keep explicitly configured legacy models until
+// the announced shutdown date, but never assume a third party follows it.
+const OPENAI_SPEECH_MODELS = new Set([
+  'tts-1',
+  'tts-1-hd',
+  'gpt-4o-mini-tts',
+  'gpt-4o-mini-tts-2025-03-20',
+  'gpt-4o-mini-tts-2025-12-15',
+]);
+const OPENAI_SPEECH_SHUTDOWN = Date.parse('2027-01-06T00:00:00Z');
+
+export function isTtsSpeechModelSupported(
+  apiUrl: string | undefined,
+  model: string,
+): boolean {
+  return (
+    Boolean(model.trim()) &&
+    (!isDirectOpenAiTts(apiUrl) ||
+      (Date.now() < OPENAI_SPEECH_SHUTDOWN &&
+        OPENAI_SPEECH_MODELS.has(model.trim())))
+  );
+}
 
 /** OpenAI 官方 /audio/speech 单请求文本上限（字符）。 */
 const OPENAI_TTS_MAX_CHARS = 4096;
@@ -146,7 +180,6 @@ export const TTS_PROVIDER_TYPES: TtsProviderType[] = [
         label: 'ttsModel',
         type: 'text',
         required: true,
-        defaultValue: 'tts-1',
         tips: 'ttsModelTips',
       },
       {
@@ -421,8 +454,8 @@ export const TTS_PROVIDER_TYPES: TtsProviderType[] = [
     icon: '🎙️',
     iconImg: '/images/providers/elevenlabs.svg',
     // 品牌型硬单例：xi-api-key 凭据；国内需网络代理直连。
-    voiceListMode: 'replace', // GET /v1/voices 账号音色少，整体替换 + 名称映射
-    docsUrl: 'https://elevenlabs.io/app/voice-library',
+    voiceListMode: 'choose',
+    docsUrl: 'https://elevenlabs.io/app/voice-lab',
     capabilities: {
       speedControl: 'native', // voice_settings.speed（provider 内 clamp [0.7,1.2]）
       clone: true,
@@ -447,15 +480,11 @@ export const TTS_PROVIDER_TYPES: TtsProviderType[] = [
         tips: 'ttsElevenModelTips',
       },
       {
-        // voice_id 清单：预填官方 premade 通用款（Sarah/George/Adam/Daniel/
-        // Jessica，2026-07 实测免费账号 API 可用；Rachel/Aria 已转 library
-        // 音色、免费层 402）。自有/克隆音色到 dashboard ▸ Voices 复制 id 追加。
+        // 不预填音色：新账号没有旧 Default 音色，免费账号也不能经 API 使用 Voice Library。
         key: 'voices',
         label: 'ttsVoices',
         type: 'text',
         required: true,
-        defaultValue:
-          'EXAVITQu4vr4xnSDxMaL, JBFqnCBsd6RMkjVDRZzb, pNInz6obpgDQGcFmaJgB, onwK4e9ZLuTAKqWW03F9, cgSgspJ2msm6clMCkdW9',
         tips: 'ttsVoicesElevenTips',
       },
       {
@@ -607,7 +636,6 @@ export const TTS_PROVIDER_PRESETS: Record<string, TtsProviderPreset[]> = {
       iconImg: '/images/providers/openai.svg',
       values: {
         apiUrl: 'https://api.openai.com/v1',
-        model: 'tts-1',
         voices: 'alloy, echo, fable, onyx, nova, shimmer',
       },
     },
@@ -657,10 +685,7 @@ export function buildTtsInstanceFromPreset(
   return instance;
 }
 
-/**
- * 内置 premade 音色 id → 名称映射（ElevenLabs 默认预填集合，2026-07 实测
- * 免费账号可用）：实例未拉取过账号音色时的展示兜底。
- */
+/** 仅供恢复旧配置的显示名称和提示，不再作为默认值或补全目录。 */
 export const ELEVENLABS_PREMADE_VOICE_LABELS: Record<string, string> = {
   EXAVITQu4vr4xnSDxMaL: 'Sarah',
   JBFqnCBsd6RMkjVDRZzb: 'George',
@@ -668,6 +693,13 @@ export const ELEVENLABS_PREMADE_VOICE_LABELS: Record<string, string> = {
   onwK4e9ZLuTAKqWW03F9: 'Daniel',
   cgSgspJ2msm6clMCkdW9: 'Jessica',
 };
+
+export function isOldElevenLabsDefault(id: string): boolean {
+  return Object.prototype.hasOwnProperty.call(
+    ELEVENLABS_PREMADE_VOICE_LABELS,
+    id,
+  );
+}
 
 /**
  * 豆包 2.0 音色目录（voice_type → 中文名，官方音色列表口径）：
@@ -783,6 +815,11 @@ export function isTtsProviderConfigured(
   if (!provider) return false;
   const def = type ?? getTtsProviderType(provider.type);
   if (!def) return false;
+  if (
+    def.id === TTS_OPENAI_COMPATIBLE &&
+    !isTtsSpeechModelSupported(provider.apiUrl, String(provider.model ?? ''))
+  )
+    return false;
   return def.fields
     .filter((f) => f.required)
     .every((f) => {
@@ -790,6 +827,16 @@ export function isTtsProviderConfigured(
       const v = provider[f.key];
       return v !== undefined && v !== null && String(v).trim() !== '';
     });
+}
+
+/** 创建/接回首个 ElevenLabs 克隆音色时还没有候选池。 */
+export function isTtsCloneProviderConfigured(provider: TtsProvider): boolean {
+  return provider.type === TTS_ELEVENLABS
+    ? Boolean(
+        String(provider.apiKey ?? '').trim() &&
+          String(provider.model ?? '').trim(),
+      )
+    : isTtsProviderConfigured(provider);
 }
 
 /** 实例去重命名（语义同 asrProvider.nextInstanceName）。 */

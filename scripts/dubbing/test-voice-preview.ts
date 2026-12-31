@@ -229,6 +229,7 @@ async function main() {
           name,
           type: name,
           apiKey: 'test',
+          model: 'test-model',
           apiUrl: base,
           endpoint: base,
         },
@@ -278,6 +279,7 @@ async function main() {
           name: 'P',
           type: 'openaiCompatible',
           apiKey: 'test',
+          model: 'test-model',
           apiUrl: base,
         },
         {
