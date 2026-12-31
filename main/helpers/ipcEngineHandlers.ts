@@ -36,6 +36,7 @@ import {
   isQwenGpuRuntimeInstalled,
   readQwenGpuRuntimeManifest,
 } from './qwenGpu/paths';
+import { withPythonSidecarSlot } from './qwenGpu/sidecar';
 import { getQwenGpuRuntimeInstaller } from './qwenGpu/runtimeInstaller';
 import { getQwenGpuModelDownloader } from './qwenGpu/modelDownloader';
 import type {
@@ -443,9 +444,10 @@ export function registerEngineIpcHandlers(): void {
     'python-engine:ping',
     async (_event, payload?: { engineId?: PyEngineId }) => {
       try {
-        const manager = getPythonRuntimeManager();
         const engineId = coerceEngineId(payload?.engineId);
-        await manager.ensureStarted(engineId);
+        await withPythonSidecarSlot(() =>
+          getPythonRuntimeManager().ensureStarted(engineId),
+        );
         return { success: true };
       } catch (error) {
         logMessage(`Python engine ping failed: ${error}`, 'error');
