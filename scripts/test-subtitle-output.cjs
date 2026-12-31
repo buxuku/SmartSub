@@ -195,7 +195,10 @@ const {
 const {
   writeSubtitleDeliverables,
 } = require('../main/helpers/subtitleDeliverables.ts');
-const { parseSubtitleCues } = require('../main/helpers/subtitleFormats.ts');
+const {
+  parseSubtitleCues,
+  convertSubtitleContent,
+} = require('../main/helpers/subtitleFormats.ts');
 const { processFile } = require('../main/helpers/fileProcessor.ts');
 const {
   readProofreadDataFile,
@@ -286,6 +289,25 @@ async function task(root, name, config = {}, fileOverrides = {}, onEvent) {
 }
 
 async function run(root) {
+  const escapedVtt =
+    'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<i>Tom &amp; Jerry</i> &lt;3&nbsp;x --&gt; y\n\n';
+  check(
+    parseSubtitleCues(
+      convertSubtitleContent(escapedVtt, 'vtt', 'srt'),
+      'srt',
+    )[0].text,
+    '<i>Tom & Jerry</i> <3\u00a0x --> y',
+    'WebVTT character references are decoded on import',
+  );
+  check(
+    convertSubtitleContent(
+      '1\n00:00:01,000 --> 00:00:02,000\n<font color="red">A & B</font> <3 --> &amp;\n\n',
+      'srt',
+      'vtt',
+    ),
+    'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<font color="red">A &amp; B</font> &lt;3 --&gt; &amp;\n\n',
+    'WebVTT export escapes text but keeps tags and existing references',
+  );
   for (const previousError of ['TASK_INTERRUPTED', 'recognition failed']) {
     const uuid = `retry-${previousError}`;
     workItems = [

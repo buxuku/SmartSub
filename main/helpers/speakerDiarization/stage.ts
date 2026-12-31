@@ -37,7 +37,9 @@ async function prepareSubtitleAnnotation(
   if (!filePath || !fs.existsSync(filePath)) return null;
   const content = await fs.promises.readFile(filePath, 'utf-8');
   const format = detectSubtitleFormatFromContent(filePath, content);
-  const cues = parseSubtitleCues(content, format);
+  const cues = parseSubtitleCues(content, format, {
+    keepVttReferences: format === 'vtt',
+  });
   if (cues.length === 0) return null;
   const annotated = annotateCuesWithSpeakers(cues, segments);
   return {

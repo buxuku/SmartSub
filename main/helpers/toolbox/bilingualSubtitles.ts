@@ -67,8 +67,14 @@ export async function mergeBilingualSubtitles(
       sDecoded.text,
     );
 
-    const pCues = parseSubtitleCues(pDecoded.text, pFormat);
-    const sCues = parseSubtitleCues(sDecoded.text, sFormat);
+    const explicitFormat = outputPath
+      ? detectSubtitleFormatByExtension(outputPath)
+      : null;
+    const format: SubtitleFormat = explicitFormat || pFormat;
+
+    const parseOptions = { keepVttReferences: format === 'vtt' };
+    const pCues = parseSubtitleCues(pDecoded.text, pFormat, parseOptions);
+    const sCues = parseSubtitleCues(sDecoded.text, sFormat, parseOptions);
 
     if (pCues.length === 0 || sCues.length === 0) {
       return {
@@ -122,10 +128,6 @@ export async function mergeBilingualSubtitles(
     const baseName = rawExt
       ? path.basename(primaryPath, rawExt)
       : path.basename(primaryPath);
-    const explicitFormat = outputPath
-      ? detectSubtitleFormatByExtension(outputPath)
-      : null;
-    const format: SubtitleFormat = explicitFormat || pFormat;
     const primaryExtFormat = detectSubtitleFormatByExtension(primaryPath);
     const defaultExt =
       rawExt && primaryExtFormat && primaryExtFormat !== 'txt'
@@ -172,7 +174,9 @@ export async function splitBilingualSubtitles(
     const buf = await fs.promises.readFile(filePath);
     const decoded = decodeBufferToString(buf);
     const format = detectSubtitleFormatFromContent(filePath, decoded.text);
-    const cues = parseSubtitleCues(decoded.text, format);
+    const cues = parseSubtitleCues(decoded.text, format, {
+      keepVttReferences: format === 'vtt',
+    });
 
     if (cues.length === 0) {
       return {
