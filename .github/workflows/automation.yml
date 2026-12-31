@@ -12,6 +12,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+
+# Only supersede the previous run for this PR. Even pending manual runs
+# need unique groups, since GitHub replaces pending members by default.
+concurrency:
+  group: automation-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   automation:
     strategy:
