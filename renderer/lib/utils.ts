@@ -397,13 +397,14 @@ export const gitCloneSteps = {
 };
 
 export const isSubtitleFile = (filePath) => {
+  const lower = typeof filePath === 'string' ? filePath.toLowerCase() : '';
   return (
-    filePath?.endsWith('.srt') ||
-    filePath?.endsWith('.ass') ||
-    filePath?.endsWith('.ssa') ||
-    filePath?.endsWith('.vtt') ||
-    filePath?.endsWith('.lrc') ||
-    filePath?.endsWith('.txt')
+    lower.endsWith('.srt') ||
+    lower.endsWith('.ass') ||
+    lower.endsWith('.ssa') ||
+    lower.endsWith('.vtt') ||
+    lower.endsWith('.lrc') ||
+    lower.endsWith('.txt')
   );
 };
 
