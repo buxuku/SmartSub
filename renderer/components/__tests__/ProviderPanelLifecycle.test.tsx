@@ -151,7 +151,7 @@ test.each(['switch', 'edit', 'unmount'])(
   },
 );
 
-test('voice list failure is persistent and explicit retry updates current fields', async () => {
+test('voice list failure is persistent and retry allows an explicit choice', async () => {
   const input = props(true);
   (window.ipc.invoke as jest.Mock)
     .mockRejectedValueOnce(new Error('voice endpoint unavailable'))
@@ -169,9 +169,12 @@ test('voice list failure is persistent and explicit retry updates current fields
     ),
   );
   fireEvent.click(screen.getByRole('button', { name: 'saveState.retry' }));
-  await waitFor(() =>
-    expect(input.onUpdateField).toHaveBeenCalledWith('test', 'voices', 'voice'),
-  );
+  const picker = await screen.findByRole('combobox', {
+    name: 'ttsServices.elevenChoose',
+  });
+  expect(input.onUpdateField).not.toHaveBeenCalled();
+  fireEvent.change(picker, { target: { value: 'voice' } });
+  expect(input.onUpdateField).toHaveBeenCalledWith('test', 'voices', 'voice');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 

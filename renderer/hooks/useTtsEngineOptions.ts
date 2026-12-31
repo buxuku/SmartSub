@@ -6,6 +6,8 @@ import { useState, useCallback, useEffect } from 'react';
 import {
   getTtsProviderType,
   isTtsProviderConfigured,
+  isTtsCloneProviderConfigured,
+  TTS_ELEVENLABS,
   resolveTtsVoiceLabel,
   parseTtsVoices,
 } from '../../types/ttsProvider';
@@ -130,7 +132,10 @@ export async function loadTtsEngineOptions(): Promise<DubbingEngineOption[]> {
         kind: 'cloud',
         label: p.name,
         // 必填字段全就绪才可选（半配置的品牌型实例不得进下拉）。
-        ready: isTtsProviderConfigured(p),
+        ready:
+          p.type === TTS_ELEVENLABS
+            ? voices.length > 0 && isTtsCloneProviderConfigured(p)
+            : isTtsProviderConfigured(p),
         unstable: getTtsProviderType(p.type)?.unstable,
         providerType: p.type,
         voices,

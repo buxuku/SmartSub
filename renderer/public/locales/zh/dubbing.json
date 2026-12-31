@@ -188,6 +188,7 @@
   "sessionLocked": "此配音项目正在其他窗口或流水线中使用。释放后将自动载入最新状态。",
   "configSelectionRequired": "请选择完整的配音引擎和音色后保存。",
   "savedEngineUnavailable": "原引擎 {{engine}} 不可用。请恢复该引擎或重新选择。",
+  "elevenLegacyVoice": "旧版 ElevenLabs 音色（{{voice}}）可能已失效。请在「配音服务」中拉取当前账号音色，必要时在此重新选择。",
   "savedVoiceUnavailable": "原音色 {{voice}} 不可用。请恢复该音色或重新选择。",
   "cueText": "第 {{index}} 句文本",
   "cueTextConflict": "已保存文本发生变化：{{text}}",

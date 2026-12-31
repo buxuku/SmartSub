@@ -56,13 +56,28 @@ export function buildElevenLabsVoicesURL(baseURL: string): string {
   return `${baseURL.replace(/\/$/, '')}/voices`;
 }
 
-/** /v1/voices 响应 → [{id, name}]（宽容解析，坏条目跳过）。 */
+/** Official voice discovery uses v2. Preserve custom proxy paths and the
+ * separate v1 clone-list contract; synthesis itself still uses v1. */
+export function buildElevenLabsVoiceSearchURL(base: string): URL {
+  const url = new URL(buildElevenLabsVoicesURL(base));
+  if (
+    url.hostname.endsWith('.elevenlabs.io') &&
+    url.pathname === '/v1/voices'
+  ) {
+    url.pathname = '/v2/voices';
+    url.searchParams.set('page_size', '100');
+    url.searchParams.set('include_total_count', 'false');
+  }
+  return url;
+}
+
+/** 账号音色响应 → [{id, name}]（宽容解析，坏条目跳过）。 */
 export function mapElevenLabsVoices(raw: unknown): TtsVoiceEntry[] {
   const voices = (raw as { voices?: unknown })?.voices;
   if (!Array.isArray(voices)) return [];
   const out: TtsVoiceEntry[] = [];
   for (const v of voices) {
-    const id = String((v as { voice_id?: unknown })?.voice_id ?? '').trim();
+    const id = typeof v?.voice_id === 'string' ? v.voice_id.trim() : '';
     const name = String((v as { name?: unknown })?.name ?? '').trim();
     if (id)
       out.push({

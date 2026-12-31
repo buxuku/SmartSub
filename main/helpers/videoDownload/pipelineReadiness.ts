@@ -36,6 +36,7 @@ import {
 } from '../../../types/asrProvider';
 import {
   isTtsProviderConfigured,
+  isTtsCloneProviderConfigured,
   parseTtsVoices,
 } from '../../../types/ttsProvider';
 import { isProviderConfigured } from '../../../types/provider';
@@ -182,18 +183,19 @@ export function validateDownloadDependencies(submission: TaskSubmission): void {
       const provider = (store.get('ttsProviders') || []).find(
         (p) => p.id === dub.engine.providerId,
       );
-      if (!isTtsProviderConfigured(provider))
-        throw new Error('DOWNLOAD_PIPELINE_TTS_REQUIRED');
-      if (
-        !parseTtsVoices(provider).includes(dub.voice) &&
-        !clones.some(
-          (v) =>
-            v.engine !== 'zipvoice' &&
-            v.providerId === provider!.id &&
-            v.trainStatus === 'ready' &&
-            v.speakerId === dub.voice,
-        )
-      )
+      if (!provider) throw new Error('DOWNLOAD_PIPELINE_TTS_REQUIRED');
+      const linkedVoice = clones.some(
+        (v) =>
+          v.engine !== 'zipvoice' &&
+          v.providerId === provider.id &&
+          v.trainStatus === 'ready' &&
+          v.speakerId === dub.voice,
+      );
+      const ready = linkedVoice
+        ? isTtsCloneProviderConfigured(provider)
+        : isTtsProviderConfigured(provider);
+      if (!ready) throw new Error('DOWNLOAD_PIPELINE_TTS_REQUIRED');
+      if (!linkedVoice && !parseTtsVoices(provider).includes(dub.voice))
         throw new Error('DOWNLOAD_PIPELINE_VOICE_REQUIRED');
     }
   }

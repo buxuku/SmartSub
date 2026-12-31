@@ -1,4 +1,9 @@
 /** @jest-environment node */
+import {
+  listElevenLabsVoices,
+  synthesizeWithElevenLabs,
+} from '../tts/elevenlabs';
+import { writePcmAsWav } from '../../helpers/dubbing/audioPipeline';
 import { synthesizeWithOpenAiCompatible } from '../tts/openaiCompatible';
 import {
   buildTtsInstanceFromPreset,
@@ -6,6 +11,9 @@ import {
   getTtsPresetsForType,
   getTtsProviderType,
   isTtsProviderConfigured,
+  isTtsCloneProviderConfigured,
+  parseTtsVoices,
+  TTS_ELEVENLABS,
   TTS_OPENAI_COMPATIBLE,
 } from '../../../types/ttsProvider';
 
@@ -116,5 +124,135 @@ test.each(['custom/speech', 'tts-1', 'gpt-realtime-2.1-mini'])(
       synthesize({ ...provider, model: ' ' }, request),
     ).rejects.toThrow('Enter a model');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  },
+);
+
+jest.mock('../../helpers/dubbing/audioPipeline', () => ({
+  writePcmAsWav: jest.fn(() => 123),
+}));
+
+const eleven = {
+  ...buildTtsInstanceFromPreset(getTtsProviderType(TTS_ELEVENLABS)!),
+  apiKey: 'fixture-a',
+};
+const firstPage = () =>
+  Response.json({
+    voices: [{ voice_id: 'first', name: 'First' }],
+    has_more: true,
+    next_page_token: 'a+b&c',
+  });
+
+test('a new ElevenLabs account needs an explicit voice, but can create or link its first clone', async () => {
+  expect(parseTtsVoices(eleven)).toEqual([]);
+  expect(isTtsProviderConfigured(eleven)).toBe(false);
+  expect(isTtsCloneProviderConfigured(eleven)).toBe(true);
+  expect(isTtsCloneProviderConfigured({ ...eleven, apiKey: '  ' })).toBe(false);
+  expect(isTtsProviderConfigured({ ...eleven, voices: 'my-id' })).toBe(true);
+  await expect(
+    synthesizeWithElevenLabs(eleven, { ...request, voice: ' ' }),
+  ).rejects.toThrow('voice_id');
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test('account lists page through v2, deduplicate IDs and do not leak across API keys', async () => {
+  fetchMock
+    .mockResolvedValueOnce(firstPage())
+    .mockResolvedValueOnce(
+      Response.json({
+        voices: [
+          { voice_id: 'first', name: 'First' },
+          { voice_id: 'second', name: 'Second', labels: { gender: 'female' } },
+        ],
+        has_more: false,
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ voices: [], has_more: false }));
+  expect(await listElevenLabsVoices(eleven)).toEqual([
+    { id: 'first', name: 'First' },
+    { id: 'second', name: 'Second', gender: 'female' },
+  ]);
+  expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe('/v2/voices');
+  expect(
+    new URL(fetchMock.mock.calls[1][0]).searchParams.get('next_page_token'),
+  ).toBe('a+b&c');
+  expect(
+    await listElevenLabsVoices({ ...eleven, apiKey: 'fixture-b' }),
+  ).toEqual([]);
+  expect(
+    fetchMock.mock.calls.map(([, init]) => init.headers['xi-api-key']),
+  ).toEqual(['fixture-a', 'fixture-a', 'fixture-b']);
+});
+
+test('a failed page, invalid cursor or missing read permission never returns a partial catalog', async () => {
+  fetchMock
+    .mockResolvedValueOnce(firstPage())
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(firstPage())
+    .mockResolvedValueOnce(firstPage())
+    .mockResolvedValueOnce(
+      Response.json(
+        { detail: { status: 'missing_permissions', message: 'denied' } },
+        { status: 401 },
+      ),
+    );
+  await expect(listElevenLabsVoices(eleven)).rejects.toThrow('offline');
+  await expect(listElevenLabsVoices(eleven)).rejects.toThrow(
+    'Incomplete voice list',
+  );
+  await expect(
+    listElevenLabsVoices({
+      ...eleven,
+      apiUrl: 'https://proxy.example.org/custom/v1/',
+    }),
+  ).rejects.toThrow('Voices read');
+  expect(fetchMock.mock.calls[4][0]).toBe(
+    'https://proxy.example.org/custom/v1/voices',
+  );
+});
+
+test.each(['EXAVITQu4vr4xnSDxMaL', 'my-clone'])(
+  'a working saved voice %s still synthesizes via v1 with exactly that ID',
+  async (voice) => {
+    fetchMock.mockResolvedValueOnce(new Response('pcm'));
+    const result = await synthesizeWithElevenLabs(
+      { ...eleven, voices: 'other, ' + voice },
+      { ...request, voice },
+    );
+    expect(result.durationMs).toBe(123);
+    expect(writePcmAsWav).toHaveBeenCalled();
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://api.elevenlabs.io/v1/text-to-speech/' +
+        voice +
+        '?output_format=pcm_24000',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each([402, 404, 422])(
+  'voice failure (%s) asks for reselection and never retries with a different voice',
+  async (status) => {
+    const voice = 'pNInz6obpgDQGcFmaJgB';
+    const provider = { ...eleven, voices: voice + ', other' };
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          detail: {
+            status: status === 402 ? 'library voices' : 'voice_not_found',
+            message: 'unavailable',
+          },
+        },
+        { status },
+      ),
+    );
+    await expect(
+      synthesizeWithElevenLabs(provider, { ...request, voice }),
+    ).rejects.toThrow(
+      status === 402
+        ? /Voice Library.*重新选择/
+        : /pNInz6obpgDQGcFmaJgB.*重新选择/,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(provider.voices).toBe(voice + ', other');
   },
 );
