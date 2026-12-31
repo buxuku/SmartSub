@@ -49,7 +49,7 @@ class WorkflowConcurrency(unittest.TestCase):
     def test_only_same_pr_can_supersede_a_run(self):
         # Bind these cases to the actual workflow, not a second routing policy.
         workflows = Path(__file__).resolve().parents[1] / 'workflows'
-        for name in ('ci', 'automation'):
+        for name in ('ci', 'automation', 'windows-nonascii'):
             workflow = (workflows / f'{name}.yml').read_text()
             self.assertEqual(workflow.count('concurrency:'), 1)
             group, cancel = workflow.split('\nconcurrency:\n')[1].splitlines()[:2]
