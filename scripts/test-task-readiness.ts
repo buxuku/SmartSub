@@ -130,6 +130,11 @@ async function main() {
     systemInfo: {},
   });
   check({
+    files: [{ filePath: '/input.SRT' }],
+    typeDef: TASK_TYPES[2],
+    systemInfo: {},
+  });
+  check({
     files: [{ filePath: '/input.srt' }],
     typeDef: TASK_TYPES[2],
     formData: { dub: {}, translateProvider: '-1' },

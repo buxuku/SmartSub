@@ -425,7 +425,7 @@ export async function runDubStage(
     '.ssa',
     '.lrc',
     '.txt',
-  ].includes(file.fileExtension);
+  ].includes(String(file.fileExtension || '').toLowerCase());
 
   emitStatus(event, file, 'loading');
   event.sender.send('taskProgressChange', file, STAGE_KEY, 0);
