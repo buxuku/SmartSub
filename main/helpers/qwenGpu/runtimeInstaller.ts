@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn } from 'child_process';
 import { BrowserWindow } from 'electron';
 import decompress from 'decompress';
 import type { QwenGpuRuntimeInstallProgress } from '../../../types/engine';
@@ -170,7 +170,6 @@ export class QwenGpuRuntimeInstaller {
   private window: BrowserWindow | null = null;
   private busy = false;
   private abortController: AbortController | null = null;
-  private activeChild: ChildProcess | null = null;
   private progress: QwenGpuRuntimeInstallProgress = {
     status: 'idle',
     progress: 0,
@@ -197,23 +196,14 @@ export class QwenGpuRuntimeInstaller {
 
   cancel(): void {
     this.abortController?.abort();
-    if (this.activeChild && !this.activeChild.killed) {
-      try {
-        if (process.platform === 'win32' && this.activeChild.pid) {
-          spawn(
-            'taskkill',
-            ['/pid', String(this.activeChild.pid), '/T', '/F'],
-            {
-              windowsHide: true,
-            },
-          );
-        } else {
-          this.activeChild.kill('SIGKILL');
-        }
-      } catch {
-        // ignore
-      }
-    }
+  }
+
+  // 只在取得安装权后关联调用方信号；旧任务的取消不能影响后续安装。
+  private beginInstall(parent?: AbortSignal): AbortSignal {
+    this.busy = true;
+    this.abortController = new AbortController();
+    const { signal } = this.abortController;
+    return parent ? AbortSignal.any([signal, parent]) : signal;
   }
 
   private runPythonCommand(
@@ -234,12 +224,33 @@ export class QwenGpuRuntimeInstaller {
         env: buildPipEnv(runtimeDir, pythonPath),
         windowsHide: true,
       });
-      this.activeChild = child;
       let output = '';
 
+      // 只终止当前命令，等待 close 后再清理 staging，避免与 pip 写盘竞争。
       const onAbort = () => {
-        this.cancel();
-        reject(new Error('Installation cancelled'));
+        const kill = () => {
+          if (child.exitCode !== null || child.killed) return;
+          try {
+            child.kill('SIGKILL');
+          } catch (err) {
+            reject(err);
+          }
+        };
+        if (process.platform === 'win32' && child.pid) {
+          const taskkill = spawn(
+            'taskkill',
+            ['/pid', String(child.pid), '/T', '/F'],
+            {
+              windowsHide: true,
+            },
+          );
+          taskkill.on('error', kill);
+          taskkill.on('close', (code) => {
+            if (code !== 0) kill();
+          });
+        } else {
+          kill();
+        }
       };
       signal.addEventListener('abort', onAbort, { once: true });
 
@@ -256,12 +267,10 @@ export class QwenGpuRuntimeInstaller {
       child.stderr?.on('data', handleChunk);
       child.on('error', (err) => {
         signal.removeEventListener('abort', onAbort);
-        if (this.activeChild === child) this.activeChild = null;
         reject(err);
       });
       child.on('close', (code) => {
         signal.removeEventListener('abort', onAbort);
-        if (this.activeChild === child) this.activeChild = null;
         if (signal.aborted) {
           reject(new Error('Installation cancelled'));
         } else if (code !== 0) {
@@ -290,7 +299,9 @@ export class QwenGpuRuntimeInstaller {
     }
   }
 
-  async install(): Promise<{ success: boolean; error?: string }> {
+  async install(
+    parent?: AbortSignal,
+  ): Promise<{ success: boolean; error?: string }> {
     const platformSupport = getQwenGpuPlatformSupport(
       process.platform,
       process.arch,
@@ -305,9 +316,7 @@ export class QwenGpuRuntimeInstaller {
       return { success: false, error: 'operation_in_progress' };
     }
 
-    this.busy = true;
-    const controller = new AbortController();
-    this.abortController = controller;
+    const signal = this.beginInstall(parent);
     const pyEnginesRoot = getPyEnginesRoot();
     const runtimeDir = getEngineDir(QWEN_GPU_ENGINE_ID);
     const bundledDir = getBundledQwenGpuScriptsDir();
@@ -356,7 +365,7 @@ export class QwenGpuRuntimeInstaller {
                 url: PBS_PYTHON_URL,
                 destPath: archivePath,
                 expectedSha256: PBS_PYTHON_SHA256,
-                signal: controller.signal,
+                signal,
               });
               fs.mkdirSync(extractTmp, { recursive: true });
               await decompress(archivePath, extractTmp);
@@ -434,7 +443,7 @@ export class QwenGpuRuntimeInstaller {
                 });
               }
             },
-            controller.signal,
+            signal,
           );
 
           this.emitProgress({
@@ -454,7 +463,7 @@ export class QwenGpuRuntimeInstaller {
                 message: line.slice(0, 120),
               });
             },
-            controller.signal,
+            signal,
           );
 
           // 写入真实 sha256 与 staging 标记（probe 通过后再切换为 ready）
@@ -497,7 +506,7 @@ export class QwenGpuRuntimeInstaller {
             stagingDir,
             stagingSitePackages,
             () => {},
-            controller.signal,
+            signal,
           );
 
           const lastLine = probeOut.trim().split(/\r?\n/).pop() || '';
@@ -511,7 +520,7 @@ export class QwenGpuRuntimeInstaller {
             runtimeDir: stagingDir,
             pythonPaths: [stagingHf5Dir, stagingSitePackages, stagingDir],
             env: buildPipEnv(stagingDir, stagingSitePackages),
-            signal: controller.signal,
+            signal,
           });
           if (!pingInfo?.engines?.qwen_gpu) {
             throw new Error(
@@ -552,7 +561,11 @@ export class QwenGpuRuntimeInstaller {
             ),
           );
         },
-        beforeSwap: () => this.stopActiveGpuSidecar(),
+        beforeSwap: async () => {
+          signal.throwIfAborted();
+          await this.stopActiveGpuSidecar();
+          signal.throwIfAborted();
+        },
       });
 
       this.emitProgress({
@@ -579,7 +592,6 @@ export class QwenGpuRuntimeInstaller {
     } finally {
       this.busy = false;
       this.abortController = null;
-      this.activeChild = null;
     }
   }
 
@@ -611,12 +623,14 @@ export class QwenGpuRuntimeInstaller {
     );
   }
 
-  async ensureHf5Overlay(): Promise<{ success: boolean; error?: string }> {
+  async ensureHf5Overlay(
+    parent?: AbortSignal,
+  ): Promise<{ success: boolean; error?: string }> {
     const runtimeDir = getEngineDir(QWEN_GPU_ENGINE_ID);
     const sitePackages = path.join(runtimeDir, 'site-packages');
     const pythonExe = getRuntimePythonPath(runtimeDir);
     if (!isRuntimeInstalled(QWEN_GPU_ENGINE_ID) || !fs.existsSync(pythonExe)) {
-      return this.install();
+      return this.install(parent);
     }
     syncQwenGpuEngineScripts(runtimeDir);
     if (isQwenGpuHf5Installed()) {
@@ -625,9 +639,7 @@ export class QwenGpuRuntimeInstaller {
     if (this.busy) {
       return { success: false, error: 'operation_in_progress' };
     }
-    this.busy = true;
-    const controller = new AbortController();
-    this.abortController = controller;
+    const signal = this.beginInstall(parent);
     const hf5Dir = getQwenGpuHf5SitePackages();
     const stagingDir = `${hf5Dir}.staging-${Date.now()}`;
     const backupDir = `${hf5Dir}.backup-${Date.now()}`;
@@ -649,7 +661,7 @@ export class QwenGpuRuntimeInstaller {
             message: line.slice(0, 120),
           });
         },
-        controller.signal,
+        signal,
       );
       await this.runPythonCommand(
         pythonExe,
@@ -660,9 +672,11 @@ export class QwenGpuRuntimeInstaller {
         runtimeDir,
         `${stagingDir}${path.delimiter}${sitePackages}`,
         () => {},
-        controller.signal,
+        signal,
       );
+      signal.throwIfAborted();
       await this.stopActiveGpuSidecar();
+      signal.throwIfAborted();
       commitDirectorySwap(stagingDir, hf5Dir, backupDir);
       this.emitProgress({
         status: 'completed',
@@ -675,23 +689,23 @@ export class QwenGpuRuntimeInstaller {
       this.emitProgress({ status: 'error', progress: 0, error: message });
       return { success: false, error: message };
     } finally {
+      this.busy = false;
+      this.abortController = null;
       if (fs.existsSync(stagingDir)) {
         fs.rmSync(stagingDir, { recursive: true, force: true });
       }
-      this.busy = false;
-      this.abortController = null;
-      this.activeChild = null;
     }
   }
 
   async ensureFireRed2Overlay(options?: {
-    sidecarSlotHeld: boolean;
+    sidecarSlotHeld?: boolean;
+    signal?: AbortSignal;
   }): Promise<{ success: boolean; error?: string }> {
     const runtimeDir = getEngineDir(QWEN_GPU_ENGINE_ID);
     const sitePackages = path.join(runtimeDir, 'site-packages');
     const pythonExe = getRuntimePythonPath(runtimeDir);
     if (!isRuntimeInstalled(QWEN_GPU_ENGINE_ID) || !fs.existsSync(pythonExe)) {
-      return this.install();
+      return this.install(options?.signal);
     }
     syncQwenGpuEngineScripts(runtimeDir);
     if (isQwenGpuFireRed2Installed()) {
@@ -700,9 +714,7 @@ export class QwenGpuRuntimeInstaller {
     if (this.busy) {
       return { success: false, error: 'operation_in_progress' };
     }
-    this.busy = true;
-    const controller = new AbortController();
-    this.abortController = controller;
+    const signal = this.beginInstall(options?.signal);
     const fr2Dir = getQwenGpuFireRed2SitePackages();
     const stagingDir = `${fr2Dir}.staging-${Date.now()}`;
     const backupDir = `${fr2Dir}.backup-${Date.now()}`;
@@ -711,17 +723,15 @@ export class QwenGpuRuntimeInstaller {
       `fireredasr2s-${FIRERED2_COMMIT}.zip`,
     );
     try {
+      signal.throwIfAborted();
       fs.mkdirSync(stagingDir, { recursive: true });
       this.emitProgress({
         status: 'installing_qwen',
         progress: 50,
         message: `Downloading pinned FireRedASR2S (${FIRERED2_COMMIT.slice(0, 8)})`,
       });
-      await downloadFireRedArchive(
-        FIRERED2_ARCHIVE_URLS,
-        zipTmp,
-        controller.signal,
-      );
+      await downloadFireRedArchive(FIRERED2_ARCHIVE_URLS, zipTmp, signal);
+      signal.throwIfAborted();
       const requirements = path.join(stagingDir, 'requirements.txt');
       fs.writeFileSync(requirements, fireRedRequirements(zipTmp));
       this.emitProgress({
@@ -752,7 +762,7 @@ export class QwenGpuRuntimeInstaller {
             message: line.slice(0, 120),
           });
         },
-        controller.signal,
+        signal,
       );
 
       fs.unlinkSync(requirements);
@@ -766,7 +776,7 @@ export class QwenGpuRuntimeInstaller {
         runtimeDir,
         `${stagingDir}${path.delimiter}${sitePackages}`,
         () => {},
-        controller.signal,
+        signal,
       );
 
       fs.writeFileSync(
@@ -778,13 +788,13 @@ export class QwenGpuRuntimeInstaller {
       }
       // 下载器在准备旧版升级时也会调用此处；转写器已持槽，不可重复获取。
       const commit = async () => {
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         await this.stopActiveGpuSidecar();
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         commitDirectorySwap(stagingDir, fr2Dir, backupDir);
       };
       if (options?.sidecarSlotHeld) await commit();
-      else await withPythonSidecarSlot(commit, controller.signal);
+      else await withPythonSidecarSlot(commit, signal);
       logMessage(
         `FireRedASR2 overlay installed (commit=${FIRERED2_COMMIT}, sha256=${FIRERED2_ARCHIVE_SHA256})`,
         'info',
@@ -802,7 +812,6 @@ export class QwenGpuRuntimeInstaller {
     } finally {
       this.busy = false;
       this.abortController = null;
-      this.activeChild = null;
       for (const dir of [zipTmp, stagingDir]) {
         try {
           fs.rmSync(dir, { recursive: dir === stagingDir, force: true });

@@ -19,7 +19,11 @@ import {
 } from '../subtitleSegmentation';
 import { writeWordTimelineSidecar } from '../wordTimelineSidecar';
 import { refineWordsFromTimedWords } from '../subtitleRefine';
-import { getTaskContext, TaskCancelledError } from '../taskContext';
+import {
+  getTaskContext,
+  TaskCancelledError,
+  throwIfSignalCancelled,
+} from '../taskContext';
 import { getExtraResourcesPath } from '../utils';
 import { getNumericSetting, getWhisperLanguage } from './transcribeShared';
 import { resolveEffectiveSettings } from './outcomePresets';
@@ -140,6 +144,8 @@ function prewarmQwenGpu(formData: Record<string, unknown>): void {
 }
 
 async function transcribeQwenGpu(ctx: TranscribeContext): Promise<string> {
+  const signal = ctx.signal ?? getTaskContext()?.signal;
+  throwIfSignalCancelled(signal);
   const { event, file, formData } = ctx;
   event.sender.send('taskFileChange', { ...file, extractSubtitle: 'loading' });
 
@@ -168,7 +174,9 @@ async function transcribeQwenGpu(ctx: TranscribeContext): Promise<string> {
   syncQwenGpuEngineScripts();
 
   if (spec.family === 'omniasr' && !isQwenGpuHf5Installed()) {
-    const overlayRes = await getQwenGpuRuntimeInstaller().ensureHf5Overlay();
+    const overlayRes =
+      await getQwenGpuRuntimeInstaller().ensureHf5Overlay(signal);
+    throwIfSignalCancelled(signal);
     if (!overlayRes.success) {
       throw new Error(
         `Failed to prepare Transformers 5.27.0 overlay for OmniASR: ${overlayRes.error || 'unknown error'}`,
@@ -177,8 +185,9 @@ async function transcribeQwenGpu(ctx: TranscribeContext): Promise<string> {
   }
   if (spec.family === 'firered2' && !isQwenGpuFireRed2Installed()) {
     const overlayRes = await getQwenGpuRuntimeInstaller().ensureFireRed2Overlay(
-      { sidecarSlotHeld: true },
+      { sidecarSlotHeld: true, signal },
     );
+    throwIfSignalCancelled(signal);
     if (!overlayRes.success) {
       throw new Error(
         `Failed to prepare FireRedASR2 dependencies: ${overlayRes.error || 'unknown error'}`,
@@ -202,11 +211,13 @@ async function transcribeQwenGpu(ctx: TranscribeContext): Promise<string> {
       : spec.family === 'firered2'
         ? FIRERED2_GPU_ENGINE_ID
         : QWEN_GPU_ENGINE_ID;
+  throwIfSignalCancelled(signal);
   const manager = getPythonRuntimeManager();
   let engineInfo;
   try {
     engineInfo = await manager.ensureStarted(targetPyEngineId);
   } catch (error) {
+    throwIfSignalCancelled(signal);
     throw new Error(
       `GPU engine (${targetPyEngineId}) unavailable: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -335,7 +346,7 @@ async function transcribeQwenGpu(ctx: TranscribeContext): Promise<string> {
   });
   event.sender.send('taskProgressChange', file, 'extractSubtitle', 0);
 
-  const signal = ctx.signal ?? getTaskContext()?.signal;
+  throwIfSignalCancelled(signal);
   const { id, result } = manager.transcribe(params, {
     onSegment: (segment) => {
       if (!signal?.aborted && Number.isFinite(segment.end)) {

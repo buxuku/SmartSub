@@ -200,9 +200,58 @@ export function getSharedAlignerDirForRoot(modelsRoot: string): string {
   return path.join(path.resolve(modelsRoot), QWEN_GPU_ALIGNER_DIR_NAME);
 }
 
-/** Qwen ASR 与共享对齐模型使用同一 HF 布局判据。 */
-export function hasCompleteHfWeights(dir: string): boolean {
-  return getMissingHfWeightFiles(dir).length === 0;
+/** Qwen ASR 除了与 ForcedAligner 共用的基础布局，还需能构造提示词。 */
+export function hasCompleteHfWeights(
+  dir: string,
+  family: 'qwen3' | 'qwen3-base' = 'qwen3',
+): boolean {
+  return getMissingHfWeightFiles(dir, family).length === 0;
+}
+
+// qwen-asr 调用 processor.apply_chat_template，不能用 tokenizer_config
+// 代替。按 Transformers 4.57 ProcessorMixin 的优先级取默认模板，不执行模板。
+function hasQwenChatTemplate(dir: string, entries: string[]): boolean {
+  const read = (name: string) => {
+    const file = path.join(dir, name);
+    const stat = fs.statSync(file);
+    // 就绪扫描在主进程运行，避免误读权重等大文件。
+    if (!stat.isFile() || stat.size > 1024 * 1024) {
+      throw new Error('Invalid template file: ' + name);
+    }
+    return new TextDecoder('utf-8', { fatal: true }).decode(
+      fs.readFileSync(file),
+    );
+  };
+  try {
+    const processor = entries.includes('processor_config.json')
+      ? JSON.parse(read('processor_config.json'))
+      : {};
+    if (!processor || typeof processor !== 'object' || Array.isArray(processor))
+      return false;
+    const extra = 'additional_chat_templates';
+    const named = entries.includes(extra)
+      ? fs
+          .readdirSync(path.join(dir, extra))
+          .filter((name) => name.endsWith('.jinja'))
+      : [];
+    let template = processor.chat_template;
+    if (entries.includes('chat_template.json')) {
+      // 旧版 JSON 和命名模板混用会在加载时抛错。
+      if (named.length) return false;
+      const legacy = JSON.parse(read('chat_template.json'));
+      if (!('chat_template' in legacy)) return false;
+      template = legacy.chat_template || template;
+    } else if (entries.includes('chat_template.jinja')) {
+      template = read('chat_template.jinja') || template;
+    } else if (named.length) {
+      if (!named.includes('default.jinja')) return false;
+      template = read(path.join(extra, 'default.jinja'));
+    }
+    if (typeof template === 'object') template = template?.default;
+    return typeof template === 'string' && template.trim().length > 0;
+  } catch {
+    return false;
+  }
 }
 
 function checkShardIndex(
@@ -241,7 +290,7 @@ function checkShardIndex(
 
 export function getMissingHfWeightFiles(
   dir: string,
-  family: 'qwen3' | 'omniasr' | 'canary' = 'qwen3',
+  family: 'qwen3' | 'qwen3-base' | 'omniasr' | 'canary' = 'qwen3',
 ): string[] {
   try {
     const entries = fs.readdirSync(dir);
@@ -261,6 +310,9 @@ export function getMissingHfWeightFiles(
       requireFile('tokenizer.json');
     } else {
       requireFile('preprocessor_config.json');
+      if (family === 'qwen3' && !hasQwenChatTemplate(dir, entries)) {
+        missing.push('chat_template.json');
+      }
       if (!isFileLargerThan(path.join(dir, 'tokenizer.json'), 0)) {
         requireFile('merges.txt');
         requireFile('vocab.json');
@@ -300,6 +352,9 @@ function isFileLargerThan(filePath: string, minBytes: number): boolean {
 export function getMissingFireRed2Files(dir: string, arch: string): string[] {
   const missing: string[] = [];
   for (const [name, size] of fireRedManifest(arch).files) {
+    // 旧版下载了清单以外的文件，其临时副本不参与当前架构的加载。
+    const temp = path.normalize(name + '.tmp');
+    if (fs.existsSync(path.join(dir, temp))) missing.push(temp);
     try {
       const st = fs.statSync(path.join(dir, name));
       if (st.isFile() && st.size === size) continue;
@@ -310,21 +365,16 @@ export function getMissingFireRed2Files(dir: string, arch: string): string[] {
   }
   if (missing.length) return missing;
   try {
-    missing.push(
-      ...fs.readdirSync(dir).filter((name) => name.endsWith('.tmp')),
-    );
     if (arch === 'firered2-llm') {
       const subdir = 'Qwen2-7B-Instruct';
       const llm = path.join(dir, subdir);
       // A competing single file or adapter could override the verified shards.
       const conflicts = fs
         .readdirSync(llm)
-        .filter(
-          (name) =>
-            name.endsWith('.tmp') ||
-            /^(model\.safetensors|pytorch_model\.bin|adapter_config\.json)$/i.test(
-              name,
-            ),
+        .filter((name) =>
+          /^(model\.safetensors|pytorch_model\.bin|adapter_config\.json)$/i.test(
+            name,
+          ),
         );
       const shards = checkShardIndex(llm, 'model.safetensors.index.json', 4);
       missing.push(
@@ -372,13 +422,13 @@ export function validateQwenGpuModelDir(
 
   // qwen3 family (supports ForcedAligner)
   const alignerDirName = spec.alignerDirName || QWEN_GPU_ALIGNER_DIR_NAME;
-  const asrMissing = getMissingHfWeightFiles(path.join(dir, spec.asrDirName)).map(
-    (m) => path.join(spec.asrDirName, m),
-  );
+  const asrMissing = getMissingHfWeightFiles(
+    path.join(dir, spec.asrDirName),
+  ).map((m) => path.join(spec.asrDirName, m));
   const alignerMissing = options?.hasReusableAligner
     ? []
-    : getMissingHfWeightFiles(path.join(dir, alignerDirName)).map((m) =>
-        path.join(alignerDirName, m),
+    : getMissingHfWeightFiles(path.join(dir, alignerDirName), 'qwen3-base').map(
+        (m) => path.join(alignerDirName, m),
       );
   if (asrMissing.length === 0 && alignerMissing.length === 0) {
     return { ok: true, missing: [], layout: 'bundle' };
