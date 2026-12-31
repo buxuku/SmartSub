@@ -273,6 +273,7 @@ test('Qwen: an interrupted download before the next request opens a .tmp is not 
   ]) {
     fs.writeFileSync(path.join(dir, file), '{}');
   }
+  fs.writeFileSync(path.join(dir, 'chat_template.jinja'), '{{ messages }}');
   const a = 'model-00001-of-00002.safetensors';
   const b = 'model-00002-of-00002.safetensors';
   const index = path.join(dir, 'model.safetensors.index.json');

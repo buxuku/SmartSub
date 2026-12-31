@@ -144,7 +144,7 @@ export function getQwenGpuAlignerModelDir(
 ): string {
   const spec = getGpuModelSpec(modelId);
   const sharedDir = getSharedAlignerDirForRoot(modelsRoot);
-  if (hasCompleteHfWeights(sharedDir)) {
+  if (hasCompleteHfWeights(sharedDir, 'qwen3-base')) {
     return sharedDir;
   }
   const legacyDir = path.join(
@@ -152,7 +152,7 @@ export function getQwenGpuAlignerModelDir(
     spec.id,
     spec.alignerDirName || QWEN_GPU_ALIGNER_DIR_NAME,
   );
-  if (hasCompleteHfWeights(legacyDir)) {
+  if (hasCompleteHfWeights(legacyDir, 'qwen3-base')) {
     return legacyDir;
   }
   return sharedDir;
@@ -183,7 +183,7 @@ export function isQwenGpuAlignerModelInstalled(
 ): boolean {
   const spec = getGpuModelSpec(modelId);
   if (!spec.supportsForcedAligner) return false;
-  return hasCompleteHfWeights(getQwenGpuAlignerModelDir(spec.id));
+  return hasCompleteHfWeights(getQwenGpuAlignerModelDir(spec.id), 'qwen3-base');
 }
 
 export function isQwenGpuModelInstalled(
@@ -199,7 +199,7 @@ export function isQwenGpuModelInstalled(
   }
   return (
     hasCompleteHfWeights(getQwenGpuAsrModelDir(spec.id)) &&
-    hasCompleteHfWeights(getQwenGpuAlignerModelDir(spec.id))
+    hasCompleteHfWeights(getQwenGpuAlignerModelDir(spec.id), 'qwen3-base')
   );
 }
 
@@ -217,7 +217,7 @@ export function findReusableLocalAlignerDir(
   modelsRoot: string = getQwenGpuModelsPath(),
 ): string | null {
   const sharedDir = getSharedAlignerDirForRoot(modelsRoot);
-  if (hasCompleteHfWeights(sharedDir)) {
+  if (hasCompleteHfWeights(sharedDir, 'qwen3-base')) {
     return sharedDir;
   }
   for (const spec of QWEN_GPU_MODEL_CATALOG) {
@@ -227,7 +227,7 @@ export function findReusableLocalAlignerDir(
       spec.id,
       spec.alignerDirName || QWEN_GPU_ALIGNER_DIR_NAME,
     );
-    if (hasCompleteHfWeights(legacyDir)) {
+    if (hasCompleteHfWeights(legacyDir, 'qwen3-base')) {
       return legacyDir;
     }
   }
@@ -242,7 +242,11 @@ export function cleanupUnusedSharedAligner(
 ): boolean {
   const stillNeeded = QWEN_GPU_MODEL_CATALOG.some((spec) => {
     if (!spec.supportsForcedAligner) return false;
-    return hasCompleteHfWeights(path.join(modelsRoot, spec.id, spec.asrDirName));
+    // ASR 缺模板可修复，不能因此删除共享对齐器。
+    return hasCompleteHfWeights(
+      path.join(modelsRoot, spec.id, spec.asrDirName),
+      'qwen3-base',
+    );
   });
   if (stillNeeded) return false;
   const sharedDir = getSharedAlignerDirForRoot(modelsRoot);

@@ -35,6 +35,7 @@ import {
 import { downloadFileResumable, normalizeSha256 } from './resumableDownload';
 import { fireRedDownloads, matchesFireRedDigest } from './fireRed2Integrity';
 import { getQwenGpuRuntimeInstaller } from './runtimeInstaller';
+import { getMissingFireRed2Files } from './validation';
 
 interface RepoFileEntry {
   relPath: string;
@@ -234,7 +235,6 @@ export class QwenGpuModelDownloader {
 
   cancel(): void {
     this.abortController?.abort();
-    getQwenGpuRuntimeInstaller(this.window).cancel();
   }
 
   async download(opts?: {
@@ -288,7 +288,7 @@ export class QwenGpuModelDownloader {
         });
         const runtimeResult = await getQwenGpuRuntimeInstaller(
           this.window,
-        ).install();
+        ).install(controller.signal);
         if (!runtimeResult.success) {
           throw new Error(runtimeResult.error || 'Runtime installation failed');
         }
@@ -309,7 +309,7 @@ export class QwenGpuModelDownloader {
         });
         const hf5Result = await getQwenGpuRuntimeInstaller(
           this.window,
-        ).ensureHf5Overlay();
+        ).ensureHf5Overlay(controller.signal);
         if (!hf5Result.success) {
           throw new Error(hf5Result.error || 'OmniASR overlay install failed');
         }
@@ -330,9 +330,11 @@ export class QwenGpuModelDownloader {
         });
         const fr2Result = await getQwenGpuRuntimeInstaller(
           this.window,
-        ).ensureFireRed2Overlay();
+        ).ensureFireRed2Overlay({ signal: controller.signal });
         if (!fr2Result.success) {
-          throw new Error(fr2Result.error || 'FireRedASR2 overlay install failed');
+          throw new Error(
+            fr2Result.error || 'FireRedASR2 overlay install failed',
+          );
         }
       }
 
@@ -502,7 +504,14 @@ export class QwenGpuModelDownloader {
       });
 
       if (!isQwenGpuModelInstalled(modelId)) {
-        throw new Error('Model verification failed: missing weight files');
+        const missing =
+          spec.family === 'firered2'
+            ? getMissingFireRed2Files(asrDir, spec.arch)
+            : [];
+        const reason = missing.length
+          ? 'missing or conflicting files: ' + missing.join(', ')
+          : 'missing weight files';
+        throw new Error('Model verification failed: ' + reason);
       }
 
       this.emitProgress({

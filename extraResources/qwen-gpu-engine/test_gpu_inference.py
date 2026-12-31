@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from itertools import product
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -64,6 +65,54 @@ class FireRedTests(unittest.TestCase):
         with patch.object(firered, '_get_firered2_model', return_value=(model, 'float32')), \
                 patch.object(firered, '_iter_speech_segments', return_value=chunks):
             return firered.transcribe(params, lambda k, v: self.events.append((k, v)), lambda: False)
+
+    def test_short_fallback_tail_keeps_audio_and_real_timestamps(self):
+        chunk_size = 25 * 16000
+        limits = [('firered2-aed', 400), ('firered2-llm', 1040)]
+        # Whole files, ordinary tails, and tails just beyond the batch boundary.
+        cases = product(limits, (0, 1, 2), (0, 160, 399, 400, 1039, 1040), (False, True))
+        for (arch, minimum), full, tail, vad in cases:
+            with self.subTest(arch=arch, full=full, tail=tail, vad=vad):
+                audio = np.full(full * chunk_size + tail, 0.25, dtype=np.float32)
+                inputs = []
+
+                def decode(ids, waves):
+                    for _, wav in waves:
+                        inputs.append(wav)
+                        # Upstream: 25 ms fbank with 10 ms stride, 4x Conformer,
+                        # then the LLM adapter discards unpaired encoder frames.
+                        frames = 1 + (len(wav) - 400) // 160
+                        encoded = (frames + 3) // 4
+                        self.assertGreaterEqual(encoded // 2 if arch == 'firered2-llm' else encoded, 1)
+                    return [{'uttid': uid, 'text': uid, 'timestamp': [[uid, 0, 30]]} for uid in ids]
+
+                model = Mock()
+                model.transcribe.side_effect = decode
+                params = {'audio_file': __file__, 'model_dir': os.path.dirname(__file__), 'arch': arch,
+                          'batch_size': 2, 'vad': vad, 'vad_model': __file__ + '.missing'}
+                blocks = (audio[i:i + chunk_size] for i in range(0, len(audio), chunk_size))
+                with (patch.object(firered, '_get_firered2_model', return_value=(model, 'float32')),
+                      patch('qwen_gpu_engine._iter_audio_chunks_16k', return_value=(len(audio), blocks))):
+                    output = firered.transcribe(params, lambda *_: None, lambda: False)
+
+                segments = output['segments']
+                if not len(audio):
+                    model.transcribe.assert_not_called()
+                    self.assertFalse(segments)
+                    continue
+                sizes = [chunk_size] * full
+                if full and tail < minimum:
+                    sizes[-1] += tail
+                else:
+                    sizes.append(max(minimum, tail))
+                self.assertEqual(model.transcribe.call_count, (len(sizes) + 1) // 2)
+                self.assertEqual([len(wav) for wav in inputs], sizes)
+                samples = np.concatenate(inputs)
+                self.assertTrue(np.all(samples[:len(audio)] == 8192))
+                self.assertTrue(np.all(samples[len(audio):] == 0))
+                self.assertEqual(len(segments), len(inputs))
+                self.assertEqual(segments[-1]['end'], round(len(audio) / 16000, 3))
+                self.assertEqual(segments[-1]['words'][0]['end'], segments[-1]['end'])
 
     def test_reordered_results_keep_speech_and_timestamp_on_own_chunk(self):
         out = self.run_batch([[
