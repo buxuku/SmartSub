@@ -32,10 +32,8 @@ import {
   resolveSafeModelBundleDir,
   resolveSafeRepoFileDest,
 } from './paths';
-import {
-  downloadFileResumable,
-  normalizeSha256,
-} from './resumableDownload';
+import { downloadFileResumable, normalizeSha256 } from './resumableDownload';
+import { fireRedDownloads, matchesFireRedDigest } from './fireRed2Integrity';
 import { getQwenGpuRuntimeInstaller } from './runtimeInstaller';
 
 interface RepoFileEntry {
@@ -354,12 +352,21 @@ export class QwenGpuModelDownloader {
       });
 
       const asrDir = getQwenGpuAsrModelDir(modelId);
-      const asrFiles = await listRepoFiles(
-        spec.asrRepo,
-        asrDir,
-        source,
-        controller.signal,
-      );
+      // FireRed 使用内置的官方清单和摘要，不信任镜像提供的文件列表或哈希。
+      const asrFiles =
+        spec.family === 'firered2'
+          ? fireRedDownloads(
+              spec.arch,
+              spec.asrRepo,
+              asrDir,
+              source === 'hf-mirror',
+            )
+          : await listRepoFiles(
+              spec.asrRepo,
+              asrDir,
+              source,
+              controller.signal,
+            );
 
       // 共享 ForcedAligner 目录：不再用 fs.cpSync 在不同 Qwen3 规格间重复拷贝（节省 ~1.71 GiB）
       let alignerFiles: RepoFileEntry[] = [];
@@ -405,13 +412,16 @@ export class QwenGpuModelDownloader {
       const totalBytes = allFiles.reduce((acc, f) => acc + f.size, 0);
       let downloadedBytes = 0;
 
-      // 跳过已完整落盘的同大小文件，并计入合法 .tmp 已有字节用于续传进度展示
+      // FireRed 同大小缓存也必须匹配内置摘要，不能只按体积跳过。
       const pendingFiles: typeof allFiles = [];
       for (const item of allFiles) {
+        if (controller.signal.aborted) throw new Error('Download cancelled');
         if (
           fs.existsSync(item.destPath) &&
           item.size > 0 &&
-          fs.statSync(item.destPath).size === item.size
+          fs.statSync(item.destPath).size === item.size &&
+          (spec.family !== 'firered2' ||
+            (await matchesFireRedDigest(item.destPath, item.sha256)))
         ) {
           downloadedBytes += item.size;
         } else {

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
+import { isVerifiedFireRedOverlay } from './fireRed2Integrity';
 import {
   DEFAULT_QWEN_GPU_MODEL_ID,
   QWEN_GPU_MODEL_CATALOG,
@@ -93,12 +94,7 @@ export function getQwenGpuFireRed2SitePackages(): string {
 }
 
 export function isQwenGpuFireRed2Installed(): boolean {
-  const pkgDir = getQwenGpuFireRed2SitePackages();
-  return (
-    fs.existsSync(
-      path.join(pkgDir, 'fireredasr2s', 'fireredasr2', 'asr.py'),
-    ) && fs.existsSync(path.join(pkgDir, 'kaldi_native_fbank'))
-  );
+  return isVerifiedFireRedOverlay(getQwenGpuFireRed2SitePackages());
 }
 
 export function readQwenGpuRuntimeManifest() {
@@ -177,10 +173,9 @@ export function isQwenGpuAsrModelInstalled(
 ): boolean {
   const spec = getGpuModelSpec(modelId);
   const dir = getQwenGpuAsrModelDir(spec.id);
-  if (spec.family === 'firered2') {
-    return hasCompleteFireRed2Weights(dir, spec.arch);
-  }
-  return hasCompleteHfWeights(dir);
+  return spec.family === 'qwen3'
+    ? hasCompleteHfWeights(dir)
+    : validateQwenGpuModelDir(spec, dir).ok;
 }
 
 export function isQwenGpuAlignerModelInstalled(

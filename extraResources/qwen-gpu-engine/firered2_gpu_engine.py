@@ -5,6 +5,7 @@ AED 模型原生支持词级时间戳。
 """
 
 import gc
+import hashlib
 import logging
 import os
 import threading
@@ -64,6 +65,28 @@ def _resolve_device_and_half(device_opt: str, dtype_opt: str) -> Tuple[bool, boo
     return True, True, ("bfloat16" if getattr(torch.cuda, "is_bf16_supported", lambda: True)() else "float16")
 
 
+# FireRedTeam/FireRedASR2-{AED,LLM}; keep in sync with fireRed2Integrity.ts.
+# Upstream uses torch.load(weights_only=False). Check again at every cold load,
+# including preload and installations that predate the download/import checks.
+_CHECKPOINTS = {
+    "aed": {
+        "model.pth.tar": "4677cbd30988d63ed3e777f6a42a1e5260a3865317f6e15e488bef40954f7054",
+    },
+    "llm": {
+        "asr_encoder.pth.tar": "6cfa83b4d692c0ac8b61a767fc4253a6350c11e1edcdf6418d040b41240b900e",
+        "model.pth.tar": "6ebd76ce1799e72c3180cf73eca036fee338630a95c0069361ea91c894544bcd",
+    },
+}
+
+
+def _verify_checkpoints(model_dir: str, asr_type: str):
+    for name, expected in _CHECKPOINTS[asr_type].items():
+        with open(os.path.join(model_dir, name), "rb") as checkpoint:
+            actual = hashlib.file_digest(checkpoint, "sha256").hexdigest()
+        if actual != expected:
+            raise EngineError("model_integrity", f"Untrusted FireRed checkpoint: {name}. Reinstall the official model.")
+
+
 def _get_firered2_model(
     model_dir: str,
     arch: str,
@@ -82,6 +105,7 @@ def _get_firered2_model(
         model = _MODEL_CACHE["model"] if _MODEL_CACHE["key"] == cache_key else None
 
     if model is None:
+        _verify_checkpoints(model_dir, asr_type)
         _clear_model_cache()
         t0 = time.time()
         # FireRedAsr2-LLM 上游采用 do_sample=False 束搜索，不支持采样 temperature/top_p，
@@ -192,15 +216,34 @@ def transcribe(params: Dict[str, Any], emit_event, is_cancelled) -> Optional[Dic
         else:
             results = model.transcribe(uttids, wav_tuples)
 
-        for (start_s, end_s, _wav, ratio), res in zip(items, results):
-            text = (res.get("text") or "").strip() if isinstance(res, dict) else ""
+        if is_cancelled():
+            return
+        # 上游解码异常可能直接返回 []，提取特征也可能丢弃部分切片。
+        # 先验证整批，再按 uttid 取回结果，避免静默漏字幕或时间错位。
+        if not isinstance(results, list) or len(results) != len(uttids):
+            raise EngineError("inference_failed", f"Incomplete FireRed batch starting at {uttids[0]}")
+        expected_ids = set(uttids)
+        by_id = {}
+        for res in results:
+            uid = res.get("uttid") if isinstance(res, dict) else None
+            if (not isinstance(uid, str) or uid not in expected_ids or uid in by_id
+                    or not isinstance(res.get("text"), str)):
+                raise EngineError("inference_failed", f"Invalid FireRed result for batch starting at {uttids[0]}")
+            # 固定版本特征提取失败返回 {uttid, text:""}；正常解码的静音仍带 rtf。
+            if not res["text"].strip() and "rtf" not in res:
+                raise EngineError("inference_failed", f"FireRed feature extraction failed at {uid}")
+            by_id[uid] = res
+
+        for (start_s, end_s, _wav, ratio), uid in zip(items, uttids):
+            res = by_id[uid]
+            text = res["text"].strip()
             if text:
                 seg_obj: Dict[str, Any] = {
                     "start": round(start_s, 3),
                     "end": round(end_s, 3),
                     "text": text,
                 }
-                raw_ts = res.get("timestamp") if isinstance(res, dict) else None
+                raw_ts = res.get("timestamp")
                 if isinstance(raw_ts, list) and raw_ts:
                     words = []
                     for entry in raw_ts:

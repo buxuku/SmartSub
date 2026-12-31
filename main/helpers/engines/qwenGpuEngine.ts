@@ -92,6 +92,8 @@ function prewarmQwenGpu(formData: Record<string, unknown>): void {
     if (manager.activeEngineId !== targetPyEngineId || !manager.isRunning) {
       return;
     }
+    // 升级后先预热再转写时，不能让 Python 缓存旧版 Canary 等推理模块。
+    syncQwenGpuEngineScripts();
     const adv = buildQwenGpuAdvancedParams(formData);
     const params =
       spec.family === 'omniasr'
@@ -174,8 +176,9 @@ async function transcribeQwenGpu(ctx: TranscribeContext): Promise<string> {
     }
   }
   if (spec.family === 'firered2' && !isQwenGpuFireRed2Installed()) {
-    const overlayRes =
-      await getQwenGpuRuntimeInstaller().ensureFireRed2Overlay();
+    const overlayRes = await getQwenGpuRuntimeInstaller().ensureFireRed2Overlay(
+      { sidecarSlotHeld: true },
+    );
     if (!overlayRes.success) {
       throw new Error(
         `Failed to prepare FireRedASR2 dependencies: ${overlayRes.error || 'unknown error'}`,

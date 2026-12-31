@@ -10,6 +10,19 @@ import {
   resolveSafeModelBundleDir,
   resolveSafeRepoFileDest,
 } from '../../main/helpers/qwenGpu/validation';
+import {
+  FIRERED2_ARCHIVE_SHA256,
+  FIRERED2_OVERLAY_FILES,
+  FIRERED2_OVERLAY_SHA256,
+  FIRERED2_RECEIPT,
+  FIRERED2_REQUIREMENTS,
+  downloadFireRedArchive,
+  fireRedDownloads,
+  fireRedRequirements,
+  isVerifiedFireRedOverlay,
+  matchesFireRedDigest,
+  stageFireRedImport,
+} from '../../main/helpers/qwenGpu/fireRed2Integrity';
 import { downloadFileResumable } from '../../main/helpers/qwenGpu/resumableDownload';
 import { QWEN_GPU_MODEL_CATALOG } from '../../types/qwenGpuModels';
 
@@ -215,4 +228,100 @@ test('shared ForcedAligner directory is single root folder shared by Qwen3 specs
     new Set(qwenSpecs.map((s) => s.alignerDirName)).size,
     1,
   );
+});
+
+test('FireRed archive fallback cannot provide its own matching checksum', async (t) => {
+  const dir = makeTempDir(t, 'smartsub-firered-zip-');
+  const dest = path.join(dir, 'package.zip');
+  const payload = Buffer.from('not the pinned ZIP');
+  const requests: string[] = [];
+  const { baseUrl } = await startServer(t, (req, res) => {
+    requests.push(req.url!);
+    if (req.url === '/primary') {
+      res.writeHead(503);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'x-amz-checksum-sha256': sha256(payload) });
+    res.end(payload);
+  });
+  await assert.rejects(
+    downloadFireRedArchive(
+      [baseUrl + '/primary', baseUrl + '/proxy'],
+      dest,
+      new AbortController().signal,
+    ),
+    /SHA256 mismatch/,
+  );
+  assert.deepEqual(requests, ['/primary', '/proxy']);
+  assert.equal(fs.existsSync(dest), false);
+  for (const line of FIRERED2_REQUIREMENTS.split('\n'))
+    assert.match(line, /^[\w-]+==[\d.]+ --hash=sha256:[a-f0-9]{64}$/);
+  const req = fireRedRequirements(path.join(dir, 'a #1.zip'));
+  assert.equal(req.split('\n').length, 8);
+  assert.ok(
+    req.endsWith('a%20%231.zip --hash=sha256:' + FIRERED2_ARCHIVE_SHA256),
+  );
+});
+
+test('FireRed legacy overlay without a trusted install receipt needs refresh', (t) => {
+  const dir = makeTempDir(t, 'smartsub-firered-overlay-');
+  for (const name of FIRERED2_OVERLAY_FILES) {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '# stub');
+  }
+  assert.equal(isVerifiedFireRedOverlay(dir), false);
+  fs.writeFileSync(path.join(dir, FIRERED2_RECEIPT), FIRERED2_ARCHIVE_SHA256);
+  assert.equal(isVerifiedFireRedOverlay(dir), false);
+  fs.writeFileSync(path.join(dir, FIRERED2_RECEIPT), FIRERED2_OVERLAY_SHA256);
+  assert.equal(isVerifiedFireRedOverlay(dir), true);
+  fs.truncateSync(path.join(dir, 'kaldiio', '__init__.py'));
+  assert.equal(isVerifiedFireRedOverlay(dir), false);
+});
+
+test('FireRed mirrors and cold-load guards use official pins; same-size corrupt files fail cache and import', async (t) => {
+  const dir = makeTempDir(t, 'smartsub-firered-pins-');
+  const guard = fs.readFileSync(
+    path.join('extraResources', 'qwen-gpu-engine', 'firered2_gpu_engine.py'),
+    'utf8',
+  );
+  for (const spec of QWEN_GPU_MODEL_CATALOG.filter(
+    (s) => s.family === 'firered2',
+  )) {
+    const official = fireRedDownloads(spec.arch, spec.asrRepo, dir, false);
+    const mirror = fireRedDownloads(spec.arch, spec.asrRepo, dir, true);
+    assert.equal(official.length, spec.arch === 'firered2-aed' ? 4 : 14);
+    for (let i = 0; i < official.length; i++) {
+      const item = official[i];
+      assert.match(item.url, /\/resolve\/[a-f0-9]{40}\//);
+      assert.equal(
+        mirror[i].url,
+        item.url.replace('huggingface.co', 'hf-mirror.com'),
+      );
+      assert.match(item.sha256, /^[a-f0-9]{64}$/);
+      assert.equal(mirror[i].sha256, item.sha256);
+      if (item.relPath.endsWith('.pth.tar'))
+        assert.ok(guard.includes(item.sha256));
+    }
+    if (spec.arch === 'firered2-llm') {
+      const encoder = official.find(
+        (item) => item.relPath === 'asr_encoder.pth.tar',
+      )!;
+      const wrong = Buffer.alloc(1472, 0xff);
+      assert.equal(wrong.length, encoder.size);
+      fs.writeFileSync(encoder.destPath, wrong);
+      assert.equal(
+        await matchesFireRedDigest(encoder.destPath, encoder.sha256),
+        false,
+      );
+      const staging = makeTempDir(t, 'smartsub-firered-import-');
+      fs.writeFileSync(path.join(dir, 'extra.py'), 'not part of the manifest');
+      await assert.rejects(
+        stageFireRedImport(dir, staging, spec.arch),
+        /SHA256 mismatch: asr_encoder/,
+      );
+      assert.deepEqual(fs.readdirSync(staging), ['asr_encoder.pth.tar']);
+    }
+  }
 });
