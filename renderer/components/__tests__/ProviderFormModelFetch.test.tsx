@@ -6,7 +6,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import axios from 'axios';
-import { PROVIDER_TYPES } from '../../../types/provider';
+import { CONFIG_TEMPLATES, PROVIDER_TYPES } from '../../../types/provider';
 import { ProviderForm } from '../ProviderForm';
 
 jest.mock('axios');
@@ -196,85 +196,234 @@ test('re-entering a key keeps stale models invalid until a new request on blur',
   expect(screen.getByRole('option')).toHaveTextContent('new-model');
 });
 
-const ollamaFields = PROVIDER_TYPES.find(
-  (type) => type.id === 'ollama',
-)!.fields.filter((field) => field.key === 'modelName');
-const ollamaTags = (name: string) => ({ data: { models: [{ name }] } });
+const discover = jest.fn();
+const cancel = jest.fn();
+const invoke = jest.fn((channel: string, arg: unknown) =>
+  channel === 'discoverProviderModels'
+    ? discover(arg)
+    : Promise.resolve(cancel(arg)),
+);
 
-function ollamaForm(apiUrl: string) {
+beforeAll(() => {
+  window.ResizeObserver ??= class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  };
+  Element.prototype.scrollIntoView ??= () => {};
+});
+
+beforeEach(() => {
+  discover.mockReset().mockResolvedValue({ status: 'ok', models: [] });
+  Object.defineProperty(window, 'ipc', {
+    configurable: true,
+    value: { invoke },
+  });
+});
+afterEach(() => Reflect.deleteProperty(window, 'ipc'));
+
+const openai = {
+  type: 'openai',
+  apiUrl: 'http://a.test/v1',
+  apiKey: 'fixture-key',
+  modelName: 'Private/Model:MyTag',
+};
+const ollama = {
+  type: 'ollama',
+  apiUrl: 'http://a.test/api/chat',
+  apiKey: '',
+  modelName: 'Private/Llama:MyTag',
+};
+
+function discoveryForm(
+  values: typeof openai,
+  providerId = 'custom',
+  flushProviderChanges?: () => Promise<boolean>,
+) {
+  const template =
+    values.type === 'openai'
+      ? CONFIG_TEMPLATES.openai
+      : PROVIDER_TYPES.find((type) => type.id === 'ollama')!;
   return (
     <ProviderForm
       {...baseProps}
-      fields={ollamaFields}
-      providerId="ollama"
-      values={{ type: 'ollama', apiUrl }}
+      values={values}
+      fields={template.fields.filter((f) =>
+        ['apiUrl', 'apiKey', 'modelName'].includes(f.key),
+      )}
+      providerId={providerId}
+      flushProviderChanges={flushProviderChanges}
     />
   );
 }
 
-test('Ollama still loads models without an API key', async () => {
-  (axios.get as jest.Mock).mockResolvedValueOnce(ollamaTags('llama'));
-  await act(async () => {
-    render(ollamaForm('http://local.test'));
-  });
-  expect(axios.get).toHaveBeenCalledWith('http://local.test/api/tags', {
-    signal: expect.any(AbortSignal),
-  });
-  fireEvent.click(screen.getByRole('combobox'));
-  expect(screen.getByRole('option')).toHaveTextContent('llama');
-});
+const modelInput = () => screen.getByRole('textbox', { name: /^modelName/ });
+const refresh = () =>
+  screen.getByRole('button', { name: 'refreshModelDiscovery' });
 
-test('Ollama keeps the fallback options when the current request fails', async () => {
-  (axios.get as jest.Mock).mockRejectedValueOnce(new Error('offline'));
-  jest.spyOn(console, 'error').mockImplementation(() => undefined);
-  await act(async () => {
-    render(ollamaForm('http://local.test/api/chat'));
-  });
-  fireEvent.click(screen.getByRole('combobox'));
-  expect(
-    screen.getAllByRole('option').map((option) => option.textContent),
-  ).toEqual(['llama2', 'mistral', 'gemma']);
-});
-
-test.each(['success', 'failure'])(
-  'a late Ollama %s cannot overwrite models from the current endpoint',
-  async (result) => {
-    const first = deferred<ReturnType<typeof ollamaTags>>();
-    (axios.get as jest.Mock)
-      .mockReturnValueOnce(first.promise)
-      .mockResolvedValueOnce(ollamaTags('qwen3:4b'));
-    const view = render(ollamaForm('http://a.test/api/chat'));
-    await act(async () => view.rerender(ollamaForm('http://b.test/api/chat')));
-    expect((axios.get as jest.Mock).mock.calls.map(([url]) => url)).toEqual([
-      'http://a.test/api/tags',
-      'http://b.test/api/tags',
-    ]);
-    await act(async () => {
-      if (result === 'success') first.resolve(ollamaTags('old:7b'));
-      else first.reject(new Error('offline'));
+for (const values of [openai, { ...openai, apiKey: '' }, ollama]) {
+  test(`discovers ${values.type} on open (key set: ${!!values.apiKey}) and refreshes without resetting manual input`, async () => {
+    discover.mockResolvedValue({ status: 'ok', models: ['Vendor/Model:Q4'] });
+    const flush = jest.fn().mockResolvedValue(true);
+    render(discoveryForm(values, 'custom', flush));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'modelDiscoveryLoading',
+    );
+    await screen.findByText('modelDiscoveryManual');
+    expect(discover).toHaveBeenCalledWith({
+      providerId: 'custom',
+      type: values.type,
+      apiUrl: values.apiUrl,
+      apiKey: values.apiKey,
+      refresh: false,
+      requestId: expect.any(Number),
     });
+    expect(modelInput()).toHaveValue(values.modelName);
+    expect(baseProps.onChange).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(refresh()));
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(discover).toHaveBeenLastCalledWith(
+      expect.objectContaining({ refresh: true }),
+    );
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'modelDiscoveryChoose' }),
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Vendor/Model:Q4' }));
+    expect(baseProps.onChange).toHaveBeenCalledWith(
+      'modelName',
+      'Vendor/Model:Q4',
+    );
+  });
+}
 
-    fireEvent.click(screen.getByRole('combobox'));
-    fireEvent.click(screen.getByRole('option', { name: 'qwen3:4b' }));
-    expect(baseProps.onChange).toHaveBeenCalledWith('modelName', 'qwen3:4b');
+test.each([
+  '',
+  'localhost:8080/v1',
+  'file:///v1',
+  'http://key@localhost/v1',
+  'http://localhost/v1?secret=x',
+])(
+  'does not attempt discovery for an unconfigured or invalid URL (%s)',
+  (apiUrl) => {
+    render(discoveryForm({ ...openai, apiUrl }));
+    expect(refresh()).toBeDisabled();
+    expect(discover).not.toHaveBeenCalled();
+    fireEvent.change(modelInput(), { target: { value: 'Other/Model:Q5' } });
+    expect(baseProps.onChange).toHaveBeenCalledWith(
+      'modelName',
+      'Other/Model:Q5',
+    );
   },
 );
 
-test.each(['before', 'after'])(
-  'clearing the Ollama URL discards models returned %s the change',
-  async (timing) => {
-    const request = deferred<ReturnType<typeof ollamaTags>>();
-    (axios.get as jest.Mock).mockReturnValueOnce(request.promise);
-    const view = render(ollamaForm('http://a.test/api/chat'));
-    const respond = () =>
-      act(async () => request.resolve(ollamaTags('old:7b')));
-    if (timing === 'before') await respond();
-    view.rerender(ollamaForm(''));
-    if (timing === 'after') await respond();
+test.each(['success', 'failure'])(
+  'Ollama cancels a changed endpoint and ignores late %s',
+  async (outcome) => {
+    const first = deferred<unknown>();
+    discover
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ status: 'ok', models: ['New:4B'] });
+    const view = render(discoveryForm(ollama));
+    const requestId = discover.mock.calls[0][0].requestId;
+    view.rerender(
+      discoveryForm({ ...ollama, apiUrl: 'http://b.test/api/chat' }),
+    );
+    expect(cancel).toHaveBeenCalledWith(requestId);
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'modelDiscoveryConfirm',
+    );
+    await act(async () => fireEvent.click(refresh()));
+    await act(async () => {
+      if (outcome === 'success')
+        first.resolve({ status: 'ok', models: ['Old:7B'] });
+      else first.reject(new Error('offline'));
+    });
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'modelDiscoveryChoose' }),
+    );
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: 'New:4B' })).toBeInTheDocument();
+    expect(modelInput()).toHaveValue(ollama.modelName);
+  },
+);
 
-    expect(axios.get).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('combobox'));
-    expect(screen.queryAllByRole('option')).toHaveLength(0);
+test('custom endpoint edits do not send the old key automatically; a refresh only acts on its saved snapshot', async () => {
+  const pendingSave = deferred<boolean>();
+  const flush = jest.fn().mockReturnValue(pendingSave.promise);
+  const view = render(discoveryForm(openai, 'custom', flush));
+  await screen.findByText('modelDiscoveryEmpty');
+  view.rerender(
+    discoveryForm({ ...openai, apiUrl: 'http://b.test' }, 'custom', flush),
+  );
+  view.rerender(
+    discoveryForm({ ...openai, apiUrl: 'http://b.test/v1' }, 'custom', flush),
+  );
+  expect(discover).toHaveBeenCalledTimes(1);
+  fireEvent.click(refresh());
+  view.rerender(
+    discoveryForm(
+      { ...openai, apiUrl: 'http://b.test/v1', apiKey: 'new-key' },
+      'custom',
+      flush,
+    ),
+  );
+  await act(async () => pendingSave.resolve(true));
+  expect(discover).toHaveBeenCalledTimes(1);
+  await act(async () => fireEvent.click(refresh()));
+  expect(discover).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      apiUrl: 'http://b.test/v1',
+      apiKey: 'new-key',
+      refresh: true,
+    }),
+  );
+});
+
+test('cancels on credential edits, instance switches, and unmount', async () => {
+  const requests = [
+    deferred<unknown>(),
+    deferred<unknown>(),
+    deferred<unknown>(),
+  ];
+  for (const request of requests) discover.mockReturnValueOnce(request.promise);
+  const view = render(discoveryForm(openai));
+  view.rerender(discoveryForm({ ...openai, apiKey: 'different' }));
+  expect(cancel).toHaveBeenCalledWith(discover.mock.calls[0][0].requestId);
+  fireEvent.click(refresh());
+  view.rerender(discoveryForm(openai, 'another-instance'));
+  expect(cancel).toHaveBeenCalledWith(discover.mock.calls[1][0].requestId);
+  await act(async () => requests[0].resolve({ status: 'ok', models: ['old'] }));
+  await act(async () => requests[1].resolve({ status: 'ok', models: ['old'] }));
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  view.unmount();
+  expect(cancel).toHaveBeenCalledWith(discover.mock.calls[2][0].requestId);
+});
+
+test.each([
+  [openai, 'ok', 'modelDiscoveryEmpty'],
+  [openai, 'error', 'modelDiscoveryFailed'],
+  [ollama, 'error', 'modelDiscoveryFailed'],
+] as const)(
+  'keeps manual input on an empty or failed result ($status)',
+  async (values, status, message) => {
+    discover.mockResolvedValueOnce({ status, models: [] });
+    render(discoveryForm(values));
+    await screen.findByText(message);
+    expect(modelInput()).toHaveValue(values.modelName);
     expect(baseProps.onChange).not.toHaveBeenCalled();
+    if (values.type === 'ollama') {
+      fireEvent.click(
+        screen.getByRole('combobox', { name: 'modelDiscoveryFallback' }),
+      );
+      expect(
+        screen.getAllByRole('option').map((option) => option.textContent),
+      ).toEqual(['llama2', 'mistral', 'gemma']);
+    }
+    fireEvent.change(modelInput(), { target: { value: 'other/Model:Latest' } });
+    expect(baseProps.onChange).toHaveBeenCalledWith(
+      'modelName',
+      'other/Model:Latest',
+    );
   },
 );

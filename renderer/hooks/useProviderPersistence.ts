@@ -267,6 +267,7 @@ export default function useProviderPersistence<T extends ProviderRecord>(
     commitDraft,
     load,
     save,
+    flush: persist,
     change,
     discard,
   };

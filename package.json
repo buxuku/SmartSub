@@ -40,6 +40,7 @@
     "test:e2e:proofread-batch-load": "node scripts/e2e/proofread-batch-load.mjs",
     "test:e2e:settings": "node scripts/e2e/settings-reliability.mjs",
     "test:e2e:provider-persistence": "node scripts/e2e/provider-persistence.mjs",
+    "test:e2e:model-discovery": "node scripts/e2e/provider-model-discovery.mjs",
     "test:e2e:task-config": "node scripts/e2e/task-config-load.mjs",
     "test:e2e:engine-settings": "node scripts/e2e/engine-settings.mjs",
     "test:e2e:local-preview": "node scripts/e2e/dubbing-local-preview.mjs",
