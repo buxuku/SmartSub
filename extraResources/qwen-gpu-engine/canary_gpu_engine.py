@@ -66,7 +66,8 @@ def _resolve_device_and_dtype(device_opt: str, dtype_opt: str):
         return device, torch.float16
     if dt in ("float32", "fp32"):
         return device, torch.float32
-    bf16_ok = getattr(torch.cuda, "is_bf16_supported", lambda: True)()
+    # 在固定的 PyTorch 2.11 中，默认检查也包含只能模拟 BF16 的显卡。
+    bf16_ok = torch.cuda.is_bf16_supported(including_emulation=False)
     return device, (torch.bfloat16 if bf16_ok else torch.float16)
 
 
@@ -339,6 +340,8 @@ class _AudioPerception(nn.Module):
     @torch.no_grad()
     def forward(self, audio: torch.Tensor, audio_len: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         feats, feat_len = self.preprocessor(audio, audio_len)
+        # STFT 和归一化仍用 FP32，进入无 autocast 的首层卷积前再匹配精度。
+        feats = feats.to(self.encoder.pre_encode.conv[0].weight.dtype)
         enc, enc_len = self.encoder(feats, feat_len)
         return self.proj(enc.to(self.proj.weight.dtype)), enc_len
 
