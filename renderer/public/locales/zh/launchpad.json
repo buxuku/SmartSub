@@ -8,6 +8,7 @@
     "entryTitle": "拖入启动台，开始创作",
     "entryDesc": "音视频、字幕、文稿 · 整个启动台内容区均可接收",
     "selectFiles": "选择文件",
+    "selectFolder": "选择文件夹",
     "title": "松手导入素材",
     "desc": "素材将暂存为草稿，接下来选择处理流程",
     "recipeTitle": "松手导入至「{{name}}」",
