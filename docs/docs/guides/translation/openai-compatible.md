@@ -1,7 +1,7 @@
 ---
 sidebar_position: 12
 title: 自定义 OpenAI 兼容服务
-description: 妙幕自定义 OpenAI 兼容翻译配置指南：接入任意 /v1 协议端点（自建 vLLM、LM Studio、API 中转站、国产大模型），可添加多个服务商实例。
+description: 妙幕自定义 OpenAI 兼容翻译配置指南：接入任意 /v1 协议端点（自建 vLLM、LM Studio、Rapid-MLX、API 中转站、国产大模型），可添加多个服务商实例。
 keywords:
   [OpenAI 兼容 API, 自定义翻译服务, API 中转, vLLM, LM Studio, 自建大模型]
 ---
@@ -34,6 +34,7 @@ keywords:
 - **API 中转站**：Base url 填中转地址 + 中转 Key，模型名照中转站文档
 - **LM Studio（本地）**：`http://localhost:1234/v1`，Key 任意，模型名为已加载模型
 - **vLLM（自建）**：`http://<服务器>:8000/v1`
+- **Rapid-MLX（本地，Apple Silicon）**：先 `pip install rapid-mlx` 并运行 `rapid-mlx serve qwen3.5-4b-4bit`，API 地址填 `http://localhost:8000/v1`，Key 任意，模型名填启动时的模型（如 `qwen3.5-4b-4bit`）。详见 [Rapid-MLX](https://github.com/raullenchai/Rapid-MLX)
 - **国产平台**：各家的 OpenAI 兼容端点均可（注意部分平台的兼容端点是独立域名）
 
 ## 常见问题
