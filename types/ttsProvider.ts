@@ -95,6 +95,40 @@ export const TTS_ELEVENLABS = 'elevenlabs';
 export const TTS_VOLCENGINE = 'volcengine';
 export const TTS_XIAOMI_MIMO = 'xiaomiMimo';
 
+/** Only the actual API host determines the protocol, never presetId or a URL substring. */
+export function isDirectOpenAiTts(apiUrl: string | undefined): boolean {
+  try {
+    const host = new URL(apiUrl ?? '').hostname.replace(/\.$/, '');
+    return host === 'api.openai.com' || host.endsWith('.api.openai.com');
+  } catch {
+    return false; // URL validation belongs to normalizeTtsBaseURL.
+  }
+}
+
+// https://developers.openai.com/api/docs/deprecations — the replacement uses
+// Realtime, not /audio/speech. Keep explicitly configured legacy models until
+// the announced shutdown date, but never assume a third party follows it.
+const OPENAI_SPEECH_MODELS = new Set([
+  'tts-1',
+  'tts-1-hd',
+  'gpt-4o-mini-tts',
+  'gpt-4o-mini-tts-2025-03-20',
+  'gpt-4o-mini-tts-2025-12-15',
+]);
+const OPENAI_SPEECH_SHUTDOWN = Date.parse('2027-01-06T00:00:00Z');
+
+export function isTtsSpeechModelSupported(
+  apiUrl: string | undefined,
+  model: string,
+): boolean {
+  return (
+    Boolean(model.trim()) &&
+    (!isDirectOpenAiTts(apiUrl) ||
+      (Date.now() < OPENAI_SPEECH_SHUTDOWN &&
+        OPENAI_SPEECH_MODELS.has(model.trim())))
+  );
+}
+
 /** OpenAI 官方 /audio/speech 单请求文本上限（字符）。 */
 const OPENAI_TTS_MAX_CHARS = 4096;
 /** Edge 逆向接口的保守单请求上限（官方无文档；2025-12 后按 4096 字节块收紧）。 */
@@ -146,7 +180,6 @@ export const TTS_PROVIDER_TYPES: TtsProviderType[] = [
         label: 'ttsModel',
         type: 'text',
         required: true,
-        defaultValue: 'tts-1',
         tips: 'ttsModelTips',
       },
       {
@@ -607,7 +640,6 @@ export const TTS_PROVIDER_PRESETS: Record<string, TtsProviderPreset[]> = {
       iconImg: '/images/providers/openai.svg',
       values: {
         apiUrl: 'https://api.openai.com/v1',
-        model: 'tts-1',
         voices: 'alloy, echo, fable, onyx, nova, shimmer',
       },
     },
@@ -783,6 +815,11 @@ export function isTtsProviderConfigured(
   if (!provider) return false;
   const def = type ?? getTtsProviderType(provider.type);
   if (!def) return false;
+  if (
+    def.id === TTS_OPENAI_COMPATIBLE &&
+    !isTtsSpeechModelSupported(provider.apiUrl, String(provider.model ?? ''))
+  )
+    return false;
   return def.fields
     .filter((f) => f.required)
     .every((f) => {

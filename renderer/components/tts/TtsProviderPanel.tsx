@@ -53,6 +53,9 @@ import {
   buildTtsInstanceFromPreset,
   getBuiltinTtsVoiceLabels,
   isTtsProviderConfigured,
+  isDirectOpenAiTts,
+  isTtsSpeechModelSupported,
+  TTS_OPENAI_COMPATIBLE,
   parseTtsVoiceLabels,
   parseTtsVoices,
   resolveTtsVoiceLabel,
@@ -131,6 +134,10 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
     [type, preset],
   );
 
+  const provider = instance ?? defaults;
+  const directOpenAi =
+    type.id === TTS_OPENAI_COMPATIBLE && isDirectOpenAiTts(provider.apiUrl);
+
   const handleField = (key: string, value: string | number | boolean) => {
     if (instance) {
       onUpdateField(instance.id, key, value);
@@ -157,7 +164,15 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
       };
       if (!current()) return;
       if (res?.needsConfig) {
-        setTestResult({ ok: false, message: t('cloudAsr.testNeedsConfig') });
+        const missingSpeechModel =
+          type.id === TTS_OPENAI_COMPATIBLE &&
+          !isTtsSpeechModelSupported(target.apiUrl, String(target.model ?? ''));
+        setTestResult({
+          ok: false,
+          message: missingSpeechModel
+            ? t(directOpenAi ? 'ttsOpenAiSpeechTips' : 'ttsModelTips')
+            : t('cloudAsr.testNeedsConfig'),
+        });
       } else if (res?.ok) {
         setTestResult({ ok: true, message: t('dubbingBlock.testSuccess') });
         toast.success(t('dubbingBlock.testSuccess'));
@@ -545,10 +560,16 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
             className={/url|key/i.test(field.key) ? 'font-mono' : undefined}
           />
         )}
-        {field.tips && (
-          <p className="text-xs text-muted-foreground">
-            {t(field.tips, { defaultValue: '' })}
+        {field.key === 'model' && directOpenAi ? (
+          <p role="status" className="text-xs text-warning">
+            {t('ttsOpenAiSpeechTips')}
           </p>
+        ) : (
+          field.tips && (
+            <p className="text-xs text-muted-foreground">
+              {t(field.tips, { defaultValue: '' })}
+            </p>
+          )
         )}
       </div>
     );
