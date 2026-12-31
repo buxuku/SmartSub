@@ -21,11 +21,11 @@
       "overviewTitle": "Recommended for this computer: {{engine}} · {{model}}",
       "goEngine": "Configure",
       "reasons": {
-        "nvidiaHighVram": "Sufficient NVIDIA VRAM and RAM detected; faster-whisper (CUDA) is recommended",
-        "nvidiaMidVram": "NVIDIA CUDA detected; faster-whisper balances accuracy, speed, and VRAM",
+        "nvidiaHighVram": "With sufficient VRAM and RAM, try faster-whisper with CUDA",
+        "nvidiaMidVram": "The driver supports CUDA 12; try faster-whisper for moderate VRAM use",
         "appleSilicon": "Apple Silicon detected; whisper.cpp supports native CoreML / Metal acceleration",
-        "genericGpu": "GPU acceleration detected; built-in whisper.cpp (Vulkan GPU) is recommended",
-        "cpuOnly": "No dedicated GPU acceleration detected; lightweight local multi-model (CPU) engines are recommended"
+        "genericGpu": "Vulkan runtime and built-in addon detected; try built-in whisper.cpp",
+        "cpuOnly": "For a conservative setup, use lightweight local multi-model (CPU) engines"
       },
       "sherpaPreferGpuHint": "A high-performance NVIDIA GPU is available; for higher accuracy or larger models, consider faster-whisper.",
       "localCliTitle": "Recommended CLI flag: --model {{model}}"
@@ -87,7 +87,7 @@
         "cpuDesc": "Universal, runs on any machine, small download",
         "cudaDesc": "NVIDIA GPU acceleration, bundles CUDA libs (cuBLAS/cuDNN), large download",
         "recommended": "Recommended",
-        "noNvidia": "No NVIDIA GPU detected; GPU acceleration may be unavailable",
+        "noNvidia": "CUDA 12 support is unconfirmed; GPU acceleration may be unavailable",
         "installedLabel": "Current runtime",
         "switchTo": "Switch to {{target}}",
         "parkedReady": "Local copy kept — switch instantly, no re-download"

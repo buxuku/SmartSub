@@ -21,11 +21,11 @@
       "overviewTitle": "为这台电脑推荐：{{engine}} · {{model}}",
       "goEngine": "前往配置",
       "reasons": {
-        "nvidiaHighVram": "独立 NVIDIA 显卡显存与内存充足，优先推荐 faster-whisper（CUDA 加速）",
-        "nvidiaMidVram": "检测到 NVIDIA CUDA 加速，推荐使用 faster-whisper 兼顾速度与显存",
+        "nvidiaHighVram": "显存和内存充足，可优先尝试 faster-whisper 的 CUDA 加速版",
+        "nvidiaMidVram": "驱动支持 CUDA 12，可尝试 faster-whisper 并兼顾显存占用",
         "appleSilicon": "检测到 Apple 芯片，whisper.cpp 支持 CoreML / Metal 专属加速",
-        "genericGpu": "检测到可用 GPU 加速，推荐使用内置 whisper.cpp（支持 Vulkan GPU）",
-        "cpuOnly": "未检测到独立 GPU 加速，优先推荐轻量化本地多模型（CPU）引擎"
+        "genericGpu": "检测到 Vulkan 运行库和内置加速包，可尝试内置 whisper.cpp",
+        "cpuOnly": "按保守配置推荐轻量化本地多模型（CPU）引擎"
       },
       "sherpaPreferGpuHint": "检测到高性能 NVIDIA 显卡，若追求更高精度或更大模型，推荐优先使用「faster-whisper」。",
       "localCliTitle": "自定义命令行推荐参数：--model {{model}}"
@@ -87,7 +87,7 @@
         "cpuDesc": "通用，所有电脑可用，体积小",
         "cudaDesc": "NVIDIA 显卡加速，内置 CUDA 运行库（cuBLAS/cuDNN），体积较大",
         "recommended": "推荐",
-        "noNvidia": "未检测到 NVIDIA 显卡，选择后可能无法启用 GPU 加速",
+        "noNvidia": "未确认当前设备支持 CUDA 12，选择后可能无法启用 GPU 加速",
         "installedLabel": "当前运行时",
         "switchTo": "切换到 {{target}}",
         "parkedReady": "本地已保留该版本，可免下载即时切换"

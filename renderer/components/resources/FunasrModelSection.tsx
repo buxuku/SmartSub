@@ -237,7 +237,7 @@ const FunasrModelSection: React.FC<{
           id === 'sensevoice-small'
             ? '2024-07'
             : id === 'paraformer-zh'
-              ? '2024-02'
+              ? 'v1.1.9 · 2023-09'
               : undefined
         }
         desc={t(`engines.funasr.models.${id}.desc`)}

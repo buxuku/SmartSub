@@ -6,11 +6,13 @@
  * cudaUtils 用上了——以后谁把 si.graphics() 重新接回 Windows 的路径，这个测试会失败。
  *
  * cudaUtils 依赖 electron（经 storeManager / utils），所以沿用仓库里其他测试的办法：
- * 拦截 require，把这几个依赖换成桩；真实的 gpuEnumeration / singleFlightCache / nvidia-smi 探测照常运行。
+ * 拦截 require，把这几个依赖换成桩；保留真实的 gpuEnumeration / singleFlightCache，模拟 nvidia-smi 输出。
  * 平台用 process.platform 伪装成 win32 / darwin，因此这个测试在任何系统上都能跑，
  * 也不会真的去起 PowerShell（run 被换成了可控的桩）。
  */
 import Module from 'node:module';
+import { promisify } from 'node:util';
+import { applyCudaDeviceSelection } from '../../main/helpers/cudaDeviceSelection';
 import os from 'node:os';
 import { assert, finish, test } from './testkit';
 
@@ -33,6 +35,7 @@ type Graphics = {
 };
 
 // —— 桩的状态：每个用例开始前重置 ——
+let smi = new Map<string, string>();
 let graphicsCalls = 0;
 let runCalls: RunCall[] = [];
 let logs: Array<{ level: string; message: string }> = [];
@@ -40,6 +43,7 @@ let graphicsImpl: () => Promise<Graphics> = async () => ({ controllers: [] });
 let runImpl: (call: RunCall) => Promise<string> = async () => '';
 
 function resetStubs() {
+  smi.clear();
   graphicsCalls = 0;
   runCalls = [];
   logs = [];
@@ -50,6 +54,14 @@ function resetStubs() {
 moduleInternals._load = function (request, parent, isMain) {
   // 只替换 cudaUtils 自己的依赖，别的模块要同名的相对路径时不受影响
   if (parent?.filename && /[\\/]cudaUtils\.[tj]s$/.test(parent.filename)) {
+    if (request === 'child_process') {
+      const exec = Object.assign(() => {}, {
+        [promisify.custom]: async (_file: string, args: string[]) => ({
+          stdout: smi.get(args?.[0]) ?? '',
+        }),
+      });
+      return { exec, execFile: exec };
+    }
     if (request === 'systeminformation') {
       return {
         graphics: () => {
@@ -121,6 +133,52 @@ async function main() {
   const uncaught: Error[] = [];
   const onUncaught = (error: Error) => uncaught.push(error);
   process.on('uncaughtException', onUncaught);
+
+  await test('CUDA：按 UUID 绑定乱序显存，缺失项不借用同名卡，按生效的可见性选择', async () => {
+    resetStubs();
+    const saved = process.env.CUDA_VISIBLE_DEVICES;
+    const env = { CUDA_VISIBLE_DEVICES: 'GPU-b,GPU-A' };
+    runImpl = async () =>
+      'GPU2=RTX 3060|NVIDIA|32.0\nVRAM=RTX 3060|12884901888';
+    smi.set(
+      '--query-gpu=index,uuid,name',
+      '0,GPU-A,RTX 3060\n1,GPU-B,RTX 3060',
+    );
+    const memory = '--query-gpu=uuid,memory.total';
+    const probe = () =>
+      withPlatform('win32', () => cudaUtils.getGpuEnvironment(true));
+    try {
+      smi.set(memory, 'GPU-b,12288');
+      applyCudaDeviceSelection('GPU-a', env);
+      process.env.CUDA_VISIBLE_DEVICES = env.CUDA_VISIBLE_DEVICES;
+      const selected = await probe();
+      assert.deepEqual(
+        selected.gpus.map((g) => g.vramMB),
+        [undefined, 12288],
+      );
+      assert.equal(selected.cudaDeviceUuid, 'GPU-A');
+      assert.equal(selected.arch, process.arch);
+      smi.set(memory, 'GPU-b,12288\nGPU-a,8192');
+      applyCudaDeviceSelection('', env);
+      process.env.CUDA_VISIBLE_DEVICES = env.CUDA_VISIBLE_DEVICES;
+      const inherited = await probe();
+      assert.deepEqual(
+        inherited.gpus.map((g) => g.vramMB),
+        [8192, 12288],
+      );
+      assert.equal(inherited.cudaDeviceUuid, 'GPU-B');
+      for (const unsupported of ['', '-1', 'GPU-gone', '1']) {
+        process.env.CUDA_VISIBLE_DEVICES = unsupported;
+        assert.equal((await probe()).cudaDeviceUuid, null);
+      }
+      delete process.env.CUDA_VISIBLE_DEVICES;
+      assert.equal((await probe()).cudaDeviceUuid, undefined);
+    } finally {
+      if (saved === undefined) delete process.env.CUDA_VISIBLE_DEVICES;
+      else process.env.CUDA_VISIBLE_DEVICES = saved;
+      cudaUtils.clearGpuEnvironmentCache();
+    }
+  });
 
   await test('Windows：并发的 getGpuEnvironment() 共享同一次探测，只起一个 PowerShell，从不调用 si.graphics()', async () => {
     resetStubs();

@@ -210,7 +210,7 @@ const ParakeetModelSection: React.FC<{
                   id === 'parakeet-tdt-0.6b-v3'
                     ? '2025-08'
                     : id === 'parakeet-tdt-0.6b-v2'
-                      ? '2025-04'
+                      ? '2025-05'
                       : '2024-05'
                 }
                 desc={t(`engines.parakeet.models.${id}.desc`)}

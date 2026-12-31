@@ -1,3 +1,4 @@
+import { resolveSelectedCudaGpu } from '../../types/gpuDevice';
 import type { GpuEnvironment, GpuInfo, GpuVendor } from '../../types/addon';
 
 export interface HardwareProfile {
@@ -96,21 +97,9 @@ export function nominalVramGB(vramMB?: number | null): number | null {
   return Math.round(raw * 10) / 10;
 }
 
-function pickPrimaryGpu(gpus: readonly GpuInfo[]): GpuInfo | null {
-  const realGpus = gpus.filter((g) => g && !isVirtualGpuName(g.name));
-  if (realGpus.length === 0) return null;
-
-  const nvidiaGpus = realGpus
-    .filter((g) => g.vendor === 'nvidia')
-    .sort((a, b) => (b.vramMB ?? 0) - (a.vramMB ?? 0));
-  if (nvidiaGpus.length > 0) return nvidiaGpus[0];
-
-  const nonUnknown = realGpus
-    .filter((g) => g.vendor !== 'unknown')
-    .sort((a, b) => (b.vramMB ?? 0) - (a.vramMB ?? 0));
-  if (nonUnknown.length > 0) return nonUnknown[0];
-
-  return [...realGpus].sort((a, b) => (b.vramMB ?? 0) - (a.vramMB ?? 0))[0];
+// 未指定单卡时不能假定会使用显存最大的卡；未知显存优先退回内存分档。
+function conservativeGpu(gpus: GpuInfo[]): GpuInfo | null {
+  return gpus.sort((a, b) => (a.vramMB ?? 0) - (b.vramMB ?? 0))[0] ?? null;
 }
 
 export function buildHardwareProfile(
@@ -125,15 +114,26 @@ export function buildHardwareProfile(
       : 8;
 
   const platform = gpuEnv?.platform ?? null;
-  const appleSilicon = Boolean(gpuEnv?.appleSilicon);
-  const primary = pickPrimaryGpu(gpuEnv?.gpus ?? []);
-  const cudaSupported = Boolean(gpuEnv?.nvidia?.gpuSupport?.supported);
-  const hasNvidiaCuda = primary?.vendor === 'nvidia' || cudaSupported;
-
-  const gpuName = primary?.name || gpuEnv?.nvidia?.gpuSupport?.gpuName || null;
-  const gpuVendor: GpuVendor | null =
-    primary?.vendor ??
-    (cudaSupported ? 'nvidia' : appleSilicon ? 'apple' : null);
+  const appleSilicon = platform === 'darwin' && !!gpuEnv?.appleSilicon;
+  const supportedPlatform =
+    (platform === 'win32' || platform === 'linux') && gpuEnv?.arch === 'x64';
+  const realGpus = (gpuEnv?.gpus ?? []).filter(
+    (g) => !isVirtualGpuName(g.name),
+  );
+  const cudaGpu =
+    gpuEnv?.cudaDeviceUuid === undefined
+      ? conservativeGpu(realGpus.filter((g) => g.vendor === 'nvidia'))
+      : resolveSelectedCudaGpu(realGpus, gpuEnv.cudaDeviceUuid);
+  const support = gpuEnv?.nvidia?.gpuSupport;
+  // Full GPU (CT2) 自带 CUDA 12 运行库，不以本地 Toolkit 或内置 addon 算力门槛判断。
+  const hasNvidiaCuda =
+    supportedPlatform &&
+    !!cudaGpu &&
+    !!support?.supported &&
+    Number(support.maxCudaVersion?.split('.')[0]) >= 12;
+  const primary = hasNvidiaCuda ? cudaGpu : conservativeGpu(realGpus);
+  const gpuName = primary?.name ?? null;
+  const gpuVendor = primary?.vendor ?? (appleSilicon ? 'apple' : null);
 
   const isUnifiedMemory = appleSilicon && !hasNvidiaCuda;
   let vramMB: number | null =
@@ -143,13 +143,18 @@ export function buildHardwareProfile(
   }
   const vramGB = isUnifiedMemory ? ramGB : nominalVramGB(vramMB);
 
-  const hasGpuAccel =
-    hasNvidiaCuda ||
-    appleSilicon ||
-    (primary !== null &&
-      (Boolean(gpuEnv?.vulkanRuntime) ||
-        Boolean(gpuEnv?.builtinVulkanAvailable) ||
-        (vramGB ?? 0) >= 2));
+  const builtinCuda =
+    hasNvidiaCuda &&
+    gpuEnv?.nvidia?.recommendation?.canUseCuda &&
+    !gpuEnv.builtinCudaIncompatible;
+  const vulkan =
+    supportedPlatform &&
+    !!primary &&
+    // CUDA 的选卡不约束 Vulkan；多卡不能把指定 CUDA 卡的显存借给 Vulkan。
+    (!hasNvidiaCuda || realGpus.length === 1) &&
+    !!gpuEnv?.vulkanRuntime &&
+    !!gpuEnv.builtinVulkanAvailable;
+  const hasGpuAccel = appleSilicon || !!builtinCuda || vulkan;
 
   return {
     platform,
@@ -173,7 +178,7 @@ export function recommendLocalEngine(
   if (hasNvidiaCuda && (vramGB ?? 0) >= 8 && ramGB >= 16) {
     return { viewId: 'fasterWhisper', reasonKey: 'nvidiaHighVram' };
   }
-  if (hasNvidiaCuda && (vramGB == null || vramGB >= 4)) {
+  if (hasNvidiaCuda && (vramGB ?? 0) >= 4) {
     return { viewId: 'fasterWhisper', reasonKey: 'nvidiaMidVram' };
   }
   if (appleSilicon) {
@@ -197,18 +202,13 @@ export function recommendBuiltinModelCategory(
     return 'small';
   }
 
-  if (hasGpuAccel) {
-    if (vramGB != null) {
-      if (vramGB >= 10 && ramGB >= 16) return 'large';
-      if (vramGB >= 6 && ramGB >= 12) return 'largeTurbo';
-      if (vramGB >= 4 && ramGB >= 8) return 'medium';
-      if (vramGB >= 6) return 'small';
-      if (vramGB >= 4) return 'base';
-      return 'tiny';
-    }
-    if (ramGB >= 16) return 'largeTurbo';
-    if (ramGB >= 8) return 'medium';
-    return 'small';
+  if (hasGpuAccel && vramGB != null) {
+    if (vramGB >= 10 && ramGB >= 16) return 'large';
+    if (vramGB >= 6 && ramGB >= 12) return 'largeTurbo';
+    if (vramGB >= 4 && ramGB >= 8) return 'medium';
+    if (vramGB >= 6) return 'small';
+    if (vramGB >= 4) return 'base';
+    return 'tiny';
   }
 
   if (ramGB >= 24) return 'medium';
@@ -222,18 +222,13 @@ export function recommendFasterWhisperModelId(
 ): FasterWhisperModelId {
   const { hasNvidiaCuda, vramGB, ramGB } = profile;
 
-  if (hasNvidiaCuda) {
-    if (vramGB != null) {
-      if (vramGB >= 10 && ramGB >= 16) return 'large-v3';
-      if (vramGB >= 6 && ramGB >= 12) return 'large-v3-turbo';
-      if (vramGB >= 4 && ramGB >= 8) return 'medium';
-      if (vramGB >= 6) return 'small';
-      if (vramGB >= 4) return 'base';
-      return 'tiny';
-    }
-    if (ramGB >= 16) return 'large-v3-turbo';
-    if (ramGB >= 8) return 'medium';
-    return 'small';
+  if (hasNvidiaCuda && vramGB != null) {
+    if (vramGB >= 10 && ramGB >= 16) return 'large-v3';
+    if (vramGB >= 6 && ramGB >= 12) return 'large-v3-turbo';
+    if (vramGB >= 4 && ramGB >= 8) return 'medium';
+    if (vramGB >= 6) return 'small';
+    if (vramGB >= 4) return 'base';
+    return 'tiny';
   }
 
   if (ramGB >= 24) return 'medium';
@@ -280,23 +275,21 @@ export function recommendLocalCliModel(
 export function formatHardwareBasisText(
   profile: HardwareProfile,
   t: (key: string, opts?: Record<string, unknown>) => string,
+  accelerated = profile.hasGpuAccel || profile.hasNvidiaCuda,
 ): string {
+  if (!accelerated || profile.vramGB == null) {
+    return t('recommendedBasisCpu', { memory: profile.ramGB });
+  }
   if (profile.isUnifiedMemory) {
     return t('recommendedBasisApple', {
       gpu: profile.gpuName || 'Apple Silicon',
       memory: profile.ramGB,
     });
   }
-  if (profile.gpuName && profile.vramGB != null) {
+  if (profile.gpuName) {
     return t('recommendedBasisFull', {
       gpu: profile.gpuName,
       vram: profile.vramGB,
-      memory: profile.ramGB,
-    });
-  }
-  if (profile.gpuName) {
-    return t('recommendedBasisGpuNoVram', {
-      gpu: profile.gpuName,
       memory: profile.ramGB,
     });
   }

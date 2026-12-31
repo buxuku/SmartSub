@@ -1,3 +1,11 @@
+/** @jest-environment node */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseSubtitleCues, serializeSubtitleCues } from '../subtitleFormats';
+import { writeSubtitleDeliverables } from '../subtitleDeliverables';
+import { LEGACY_PROOFREAD_DIR } from '../proofreadDataStorage';
+import { splitBilingualSubtitles } from '../toolbox/bilingualSubtitles';
 import {
   isBilingualDuplicate,
   layoutSubtitleColumns,
@@ -156,3 +164,172 @@ describe('bilingual subtitle deduplication', () => {
     });
   });
 });
+
+const distinct = [
+  ['10 mW', '10 MW'],
+  ['10⁶', '106'],
+  ['١.٥ kg', '١٥ kg'],
+  ['१.५ kg', '१५ kg'],
+  ['3·5', '35'],
+  ['1、2', '12'],
+  ['1, 2', '12'],
+  ['10, 20%', '1020%'],
+  ['1…3', '1.3'],
+  ['1\n2', '12'],
+  ['($100)', '$100'],
+  ['(10%)', '10%'],
+  ['now here', 'nowhere'],
+  ['now\nhere', 'nowhere'],
+  ['we’re', 'were'],
+  ['不，要等。', '不要等。'],
+  ['[音乐]', '音乐'],
+  ['아버지가 방에 들어가신다', '아버지 가방에 들어가신다'],
+];
+const equivalent = [
+  ['５％', '5%'],
+  ['10:30', '10：30'],
+  ['Hello\nworld', 'Hello world'],
+  ['你\n好', '你好'],
+];
+const long = 'A long line that should be wrapped in two parts for readability.';
+const makeSrt = (texts: string[]) =>
+  serializeSubtitleCues(
+    texts.map((text, i) => ({
+      startMs: i * 2000,
+      endMs: i * 2000 + 1000,
+      text,
+    })),
+    'srt',
+  );
+const reread = (file: string) =>
+  parseSubtitleCues(
+    fs.readFileSync(file, 'utf8'),
+    file.endsWith('.vtt') ? 'vtt' : 'srt',
+    { strict: true },
+  ).map((cue) => cue.text);
+
+describe.each(['sourceAndTranslate', 'translateAndSource'])(
+  '%s delivery',
+  (order) => {
+    test.each(['original', 'two-line'] as const)(
+      '%s preserves both columns of distinct cues on disk',
+      async (subtitleLayout) => {
+        const pairs = [...distinct, ...equivalent];
+        const { content, bilingual } = renderTranslationDelivery(
+          makeSrt(pairs.map((p) => p[0])),
+          makeSrt(pairs.map((p) => p[1])),
+          { translateContent: order },
+        );
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bilingual-'));
+        try {
+          const srtPath = path.join(dir, 'out.srt');
+          fs.writeFileSync(srtPath, content);
+          const [output] = await writeSubtitleDeliverables([
+            {
+              kind: 'target',
+              srtPath,
+              formats: ['srt', 'vtt'],
+              layout: { subtitleLayout },
+              bilingual,
+              contentType: order,
+            },
+          ]);
+          const expected = distinct
+            .map(([source, target]) => {
+              const first =
+                subtitleLayout === 'two-line'
+                  ? source.replace(/\n/g, ' ')
+                  : source;
+              return (
+                order === 'sourceAndTranslate'
+                  ? [first, target]
+                  : [target, first]
+              ).join('\n');
+            })
+            .concat(equivalent.map(([, target]) => target));
+          for (const file of output.files)
+            expect(reread(file)).toEqual(expected);
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      },
+    );
+    test('empty lines do not truncate a cue or consume its neighbor', () => {
+      const pasted = renderBilingualCueText(
+        'hello world',
+        'hello\r\n  \r\nworld',
+        order,
+      );
+      expect(
+        parseSubtitleCues(makeSrt([pasted, 'next']), 'srt', {
+          strict: true,
+        }).map((c) => c.text),
+      ).toEqual(['hello\nworld', 'next']);
+      const { content } = renderTranslationDelivery(
+        makeSrt(['你好', 'next']),
+        makeSrt(['你\n！\n好', 'next']),
+        {
+          translateContent: order,
+          removeChinesePunctuation: true,
+          targetLanguage: 'zh',
+        },
+      );
+      expect(
+        parseSubtitleCues(content, 'srt', { strict: true }).map((c) => c.text),
+      ).toEqual(['你\n好', 'next']);
+    });
+    test('split uses a matching sidecar for a single wrapped column, not genuine bilingual lines', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bilingual-split-'));
+      try {
+        const filePath = path.join(dir, 'out.srt');
+        const { content, bilingual } = renderTranslationDelivery(
+          makeSrt([long, 'OK', 'Hello']),
+          makeSrt([long, 'OK', '你好']),
+          { translateContent: order },
+        );
+        fs.writeFileSync(filePath, content);
+        await writeSubtitleDeliverables([
+          {
+            kind: 'target',
+            srtPath: filePath,
+            formats: ['srt'],
+            layout: { subtitleLayout: 'two-line' },
+            bilingual,
+            contentType: order,
+          },
+        ]);
+        const [wrapped] = reread(filePath);
+        expect(wrapped).toContain('\n');
+        const metadata = path.join(dir, LEGACY_PROOFREAD_DIR);
+        fs.mkdirSync(metadata);
+        fs.writeFileSync(
+          path.join(metadata, 'cue.json'),
+          JSON.stringify({
+            version: 2,
+            meta: { finalTargetFile: filePath, translateContent: order },
+            speakers: [],
+            cues: bilingual.map((cue, i) => ({
+              ...cue,
+              startMs: i * 2000,
+              endMs: i * 2000 + 1000,
+            })),
+          }),
+        );
+        const result = await splitBilingualSubtitles({
+          filePath,
+          outputDir: dir,
+        });
+        expect(result.success).toBe(true);
+        const columns =
+          order === 'sourceAndTranslate'
+            ? ['Hello', '你好']
+            : ['你好', 'Hello'];
+        expect(result.outputPaths.map(reread)).toEqual(
+          columns.map((column) => [wrapped, 'OK', column]),
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  },
+);

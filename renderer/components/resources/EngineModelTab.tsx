@@ -899,6 +899,11 @@ const EngineModelTab: React.FC = () => {
       ),
   };
 
+  const hardwareProfile = useMemo(
+    () => buildHardwareProfile(systemInfo.totalMemoryGB, gpuEnv),
+    [systemInfo.totalMemoryGB, gpuEnv],
+  );
+
   const fasterWhisperPanelProps = {
     status: fasterStatus,
     isDownloading,
@@ -918,7 +923,7 @@ const EngineModelTab: React.FC = () => {
     onSelectedVariantChange: (v: 'cpu' | 'cuda') => setSelectedVariant(v),
     installedVariant,
     gpuVariantAvailable,
-    nvidiaSupported,
+    nvidiaSupported: hardwareProfile.hasNvidiaCuda,
     onDownload: handleStartDownload,
     onRepair: handleRepair,
     onSwitchVariant: handleSwitchVariant,
@@ -949,10 +954,6 @@ const EngineModelTab: React.FC = () => {
     }
   };
 
-  const hardwareProfile = useMemo(
-    () => buildHardwareProfile(systemInfo.totalMemoryGB, gpuEnv),
-    [systemInfo.totalMemoryGB, gpuEnv],
-  );
   const hardwareLoaded = systemInfoLoaded && gpuEnvLoaded;
   const recommendedEngineViewId = hardwareLoaded
     ? recommendLocalEngine(hardwareProfile).viewId
