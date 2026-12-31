@@ -79,8 +79,7 @@ import type { WorkItem } from '../../../types/workItem';
 import {
   TTS_ELEVENLABS,
   TTS_VOLCENGINE,
-  getTtsProviderType,
-  isTtsProviderConfigured,
+  isTtsCloneProviderConfigured,
   type TtsProvider,
 } from '../../../types/ttsProvider';
 
@@ -255,8 +254,8 @@ export default function CloneVoiceWizard({
     window.ipc
       .invoke('getTtsProviders')
       .then((providers: TtsProvider[]) => {
-        const configured = (providers ?? []).filter((x) =>
-          isTtsProviderConfigured(x, getTtsProviderType(x.type)),
+        const configured = (providers ?? []).filter(
+          isTtsCloneProviderConfigured,
         );
         setVolcProvider(
           configured.find((x) => x.type === TTS_VOLCENGINE) ?? null,

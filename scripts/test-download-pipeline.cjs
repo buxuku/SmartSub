@@ -550,6 +550,41 @@ check(
     assert.equal(bad.count(), 0);
   },
 );
+check(
+  'ElevenLabs without prefills requires an exact, ready linked voice',
+  () => {
+    const h = harness();
+    h.seed({
+      dub: {
+        engine: { kind: 'cloud', providerId: 'p' },
+        voice: 'my-clone',
+        globalSpeed: 1,
+      },
+    });
+    h.store.set('ttsProviders', [
+      {
+        id: 'p',
+        name: 'ElevenLabs',
+        type: 'elevenlabs',
+        model: 'eleven_multilingual_v2',
+        apiKey: 'fixture',
+      },
+    ]);
+    const clone = {
+      id: 'c',
+      providerId: 'p',
+      engine: 'elevenlabs',
+      speakerId: 'my-clone',
+      trainStatus: 'ready',
+    };
+    h.store.set('clonedVoices', [{ ...clone, speakerId: 'other' }]);
+    h.handoff();
+    assert.match(h.state().error, /TTS_REQUIRED/);
+    h.store.set('clonedVoices', [clone]);
+    h.handoff();
+    assert.equal(h.state().status, 'submitted');
+  },
+);
 check('TTS validates provider, exact voice, local runtime and language', () => {
   const dub = {
     engine: { kind: 'cloud', providerId: 'tts' },

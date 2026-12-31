@@ -76,6 +76,67 @@ export function layoutSubtitleText(
     : flat;
 }
 
+// Avoid compatibility folding: e.g. NFKC turns 10⁶ into 106. Full-width
+// ASCII has a direct equivalent, unlike other compatibility characters.
+function normalizeForBilingualDedup(text: string): string {
+  const value = text
+    .normalize('NFC')
+    .trim()
+    .replace(/[！-～]/gu, (char) =>
+      String.fromCharCode(char.charCodeAt(0) - 0xfee0),
+    );
+  if (/\p{N}/u.test(value)) {
+    // Units are case sensitive. Keep separators, signs, grouping and exponents.
+    return value.replace(/\s+/gu, ' ').replace(/(?<=\p{N})[.。]$/u, '');
+  }
+  const normalized = value
+    // Preserve word boundaries (including Korean) and internal punctuation.
+    .replace(/(?<=\p{Script=Han})[,，]\s*\n(?=\p{Script=Han})/gu, ' ')
+    .replace(/(?<=\p{Script=Han})\s*\n\s*(?=\p{Script=Han})/gu, '')
+    .replace(/“([\p{Script=Han}]+)”/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .replace(/[。.!?]+$/u, '')
+    .trimEnd();
+  return (normalized || value).toLowerCase();
+}
+
+export function isBilingualDuplicate(source: string, target: string): boolean {
+  if (!(source || '').trim() || !(target || '').trim()) return false;
+  return (
+    normalizeForBilingualDedup(source) === normalizeForBilingualDedup(target)
+  );
+}
+
+export function renderBilingualCueText(
+  sourceContent: string,
+  targetContent: string,
+  contentType: string,
+): string {
+  // Empty lines inside SRT/VTT text would terminate the cue on re-import.
+  const clean = (text: string) =>
+    text
+      .split(/\r\n?|\n/)
+      .filter((line) => line.trim())
+      .join('\n');
+  sourceContent = clean(sourceContent);
+  targetContent = clean(targetContent);
+  if (contentType === 'source') return sourceContent;
+  if (
+    contentType === 'sourceAndTranslate' ||
+    contentType === 'translateAndSource'
+  ) {
+    if (isBilingualDuplicate(sourceContent, targetContent)) {
+      return targetContent;
+    }
+    if (!sourceContent.trim()) return targetContent;
+    if (!targetContent.trim()) return sourceContent;
+    return contentType === 'sourceAndTranslate'
+      ? `${sourceContent}\n${targetContent}`
+      : `${targetContent}\n${sourceContent}`;
+  }
+  return targetContent;
+}
+
 export function layoutSubtitleColumns(
   source: string,
   target: string,
@@ -87,6 +148,9 @@ export function layoutSubtitleColumns(
     contentType === 'sourceAndTranslate' ||
     contentType === 'translateAndSource'
   ) {
+    if (isBilingualDuplicate(source, target)) {
+      return layoutSubtitleText(speakerPrefix + target, options);
+    }
     const columns =
       contentType === 'sourceAndTranslate'
         ? [source, target]

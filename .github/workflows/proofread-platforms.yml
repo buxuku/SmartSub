@@ -2,27 +2,10 @@ name: Proofread platform E2E
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/lxd/ui]
-    paths:
-      - '.github/workflows/proofread-platforms.yml'
-      - 'scripts/e2e/proofread-keyboard-performance.mjs'
-      - 'renderer/components/proofread/**'
-      - 'renderer/components/subtitle/**'
-      - 'renderer/hooks/useHotkeys.ts'
-      - 'renderer/hooks/useStandaloneSubtitles.ts'
-      - 'renderer/lib/proofreadDraft.ts'
-      - 'renderer/lib/subtitleVirtualRange.ts'
-      - 'main/preload.ts'
-      - 'main/helpers/*Proofread*'
-      - 'main/helpers/proofreadDraftStore.ts'
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: proofread-platforms-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   proofread:

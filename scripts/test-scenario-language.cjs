@@ -6,6 +6,12 @@ const Module = require('node:module');
 const ts = require('typescript');
 const originalLoad = Module._load;
 const originalTs = require.extensions['.ts'];
+const userData = fs.mkdtempSync(
+  path.join(os.tmpdir(), 'smartsub-scenario-language-'),
+);
+process.once('exit', () =>
+  fs.rmSync(userData, { recursive: true, force: true }),
+);
 let translate;
 let failRefineWrite = false;
 const glossary = {
@@ -40,8 +46,12 @@ Module._load = function (request, parent, isMain) {
     return {
       app: {
         getAppPath: () => process.cwd(),
-        getPath: () => path.join(process.cwd(), 'node_modules/.cache'),
+        getPath: (name) =>
+          name === 'userData'
+            ? userData
+            : path.join(process.cwd(), 'node_modules/.cache'),
       },
+      ipcMain: { handle() {} },
       BrowserWindow: { getAllWindows: () => [] },
     };
   if (request.endsWith('/storeManager'))

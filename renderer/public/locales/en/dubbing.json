@@ -188,6 +188,7 @@
   "sessionLocked": "This dubbing project is in use by another window or pipeline. The latest state will load when it is released.",
   "configSelectionRequired": "Select a dubbing engine and voice before saving.",
   "savedEngineUnavailable": "Saved engine {{engine}} is unavailable. Restore it or choose another engine.",
+  "elevenLegacyVoice": "This old ElevenLabs voice ({{voice}}) may no longer work. Fetch account voices in Dubbing services and reselect a voice here if needed.",
   "savedVoiceUnavailable": "Saved voice {{voice}} is unavailable. Restore it or choose another voice.",
   "cueText": "Cue {{index}} text",
   "cueTextConflict": "Saved text has changed: {{text}}",

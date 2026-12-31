@@ -14,10 +14,14 @@ import DownModelButton from '@/components/DownModelButton';
 import useLocalStorageState from 'hooks/useLocalStorageState';
 import {
   modelCategories,
-  getRecommendedCategory,
   cn,
   type ModelInfo,
 } from 'lib/utils';
+import {
+  buildHardwareProfile,
+  recommendBuiltinModelCategory,
+} from 'lib/hardwareRecommendation';
+import type { GpuEnvironment } from '../../../types/addon';
 import { isProviderConfigured } from 'lib/providerUtils';
 import { resolveEngine, getInstalledModelsForEngine } from 'lib/engineModels';
 import type { TranscriptionEngine } from '../../../types/engine';
@@ -131,6 +135,7 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
 
   const [step, setStep] = useState(0);
   const [totalMemoryGB, setTotalMemoryGB] = useState<number | undefined>();
+  const [gpuEnv, setGpuEnv] = useState<GpuEnvironment | null>(null);
   const [engine, setEngine] = useState<TranscriptionEngine>('builtin');
   const [installedCount, setInstalledCount] = useState(0);
   const [downloadDone, setDownloadDone] = useState(false);
@@ -138,7 +143,8 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
     ready: false,
     descKey: 'onboarding.accelDescAvailable',
   });
-  const [selectedModel, setSelectedModel] = useState<ModelInfo | null>(null);
+  const [manualModel, setManualModel] = useState<string>();
+  const [hardwareLoaded, setHardwareLoaded] = useState(false);
   // 存储位置前置决策（unified-storage-root）：下载前改目录零迁移成本
   const [storageRoot, setStorageRoot] = useState('');
   const [userDataPath, setUserDataPath] = useState('');
@@ -151,11 +157,16 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    let disposed = false;
+    setHardwareLoaded(false);
+    setTotalMemoryGB(undefined);
+    setGpuEnv(null);
     setStep(initialStep);
     setDownloadDone(false);
     (async () => {
       try {
         const info = await window?.ipc?.invoke('getSystemInfo', null);
+        if (disposed) return;
         setTotalMemoryGB(info?.totalMemoryGB);
         setStorageRoot(info?.storageRoot || '');
         setUserDataPath(info?.userDataPath || '');
@@ -170,7 +181,11 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
         setInstalledCount(modelCount);
 
         const env = await window?.ipc?.invoke('get-gpu-environment');
+        if (disposed) return;
+        setGpuEnv(env ?? null);
+        setHardwareLoaded(true);
         const active = await window?.ipc?.invoke('get-active-backend');
+        if (disposed) return;
         if (env?.platform === 'darwin') {
           setAccel({ ready: true, descKey: 'onboarding.accelDescMac' });
         } else if (active?.backend === 'cuda') {
@@ -184,24 +199,25 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
           });
         }
       } catch (error) {
+        if (disposed) return;
+        setHardwareLoaded(true);
         console.error('Failed to load onboarding data:', error);
       }
     })();
+    return () => {
+      disposed = true;
+    };
   }, [open]);
 
-  const recommendedId = getRecommendedCategory(totalMemoryGB ?? 8);
+  const recommendedId = recommendBuiltinModelCategory(
+    buildHardwareProfile(totalMemoryGB, gpuEnv),
+  );
   const recommendedModel = modelCategories
     .find((c) => c.id === recommendedId)
     ?.models.find((m) => !m.isQuantized && !m.isEnglishOnly);
   const tinyModel = modelCategories
     .find((c) => c.id === 'tiny')
     ?.models.find((m) => !m.isQuantized && !m.isEnglishOnly);
-
-  useEffect(() => {
-    if (recommendedModel && !selectedModel) {
-      setSelectedModel(recommendedModel);
-    }
-  }, [recommendedModel, selectedModel]);
 
   const markCompleted = async () => {
     try {
@@ -316,6 +332,11 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
       },
   ].filter(Boolean) as { model: ModelInfo; title: string; desc: string }[];
 
+  // 只记住用户明确选择的、仍在列表中的模型，不缓存首帧的临时推荐。
+  const selectedModel =
+    choices.find(({ model }) => model.name === manualModel)?.model ??
+    (hardwareLoaded ? recommendedModel : undefined);
+
   const steps = [
     {
       title: t('onboarding.step1Title'),
@@ -424,7 +445,8 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
                 <button
                   key={model.name}
                   type="button"
-                  onClick={() => setSelectedModel(model)}
+                  disabled={!hardwareLoaded && model === recommendedModel}
+                  onClick={() => setManualModel(model.name)}
                   className={cn(
                     'w-full rounded-lg border px-3 py-3 text-left transition-colors',
                     selectedModel?.name === model.name
@@ -441,6 +463,7 @@ const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
               {selectedModel && (
                 <div className="flex items-center gap-3 pt-1">
                   <DownModel
+                    key={selectedModel.name}
                     modelName={selectedModel.name}
                     callBack={() => setDownloadDone(true)}
                     downSource={downSource}

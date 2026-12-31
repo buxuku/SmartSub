@@ -31,6 +31,10 @@ function stub(relative, value) {
 const real = new Set(
   [
     'main/automation/service.ts',
+    'main/helpers/providerManager.ts',
+    'main/helpers/providerMigration.ts',
+    'main/helpers/providerPersistence.ts',
+    'types/providerPersistence.ts',
     'main/helpers/taskRuns/access.ts',
     'types/taskRun.ts',
     'main/automation/pipelineConfig.ts',
@@ -59,6 +63,9 @@ const real = new Set(
 );
 const configValues = new Map();
 const store = {
+  set(key, value) {
+    configValues.set(key, value);
+  },
   get(key) {
     if (configValues.has(key)) return configValues.get(key);
     return key === 'settings'
@@ -67,6 +74,7 @@ const store = {
   },
 };
 stub('main/helpers/store.ts', { store });
+stub('main/helpers/logger.ts', { logMessage() {} });
 let dependencyFailure, validatedSubmission;
 const submissions = [];
 stub('main/helpers/videoDownload/pipelineReadiness.ts', {
@@ -391,7 +399,82 @@ async function deletedTasksTakeTheirAutomationDataAlong() {
     'PASS deleting a task removes the automation receipts and default outputs it left, never a chosen folder',
   );
 }
+async function providerMigrationKeepsUserIds(version) {
+  const { getAndInitializeProviders } = load(
+    definition('main/helpers/providerManager.ts'),
+  );
+  const { saveProviderList } = load(
+    definition('main/helpers/providerPersistence.ts'),
+  );
+  const kind = 'translation';
+  const id = 'indexTranslate';
+  const custom = {
+    id,
+    type: 'openai',
+    name: 'Index via OpenAI',
+    isAi: true,
+    apiUrl: 'http://127.0.0.1:8081/v1',
+    apiKey: 'fixture',
+    modelName: 'custom-alias',
+    batchSize: 7,
+    batchConcurrency: 3,
+  };
+  const primary = { ...custom, id: 'primary', fallbackProviderIds: [id] };
+  const read = () => store.get('translationProviders');
+  store.set('providerVersion', version);
+  store.set('translationProviders', [primary, custom]);
+  handlers.set('getTranslationProviders', getAndInitializeProviders);
+  handlers.set('setTranslationProviders', (_, request) =>
+    saveProviderList(request, read, (list) =>
+      store.set('translationProviders', list),
+    ),
+  );
+
+  const migrated = await getAndInitializeProviders();
+  assert.equal(store.get('providerVersion'), 28);
+  assert.deepEqual(await getAndInitializeProviders(), migrated);
+  const { translation } = await service.call('providers.list', { kind });
+  const instances = translation.filter((p) => p.type === 'openai');
+  assert.deepEqual(json(instances.map((p) => p.id)), [primary.id, id]);
+  assert.deepEqual(json(instances[0].fallbackProviderIds), [id]);
+  assert.equal(instances[1].configured, true);
+  assert.equal(
+    translation.some((p) => p.type === 'googleFree'),
+    version < 27,
+  );
+  assert.equal(
+    translation.some((p) => p.type === 'indexTranslate'),
+    false,
+  );
+
+  await service.call('providers.save', {
+    kind,
+    provider: { id, name: 'Edited' },
+  });
+  const edited = read().find((p) => p.id === id);
+  for (const [key, value] of Object.entries({ ...custom, name: 'Edited' })) {
+    assert.equal(edited[key], value, key);
+  }
+  await service.call('providers.delete', { kind, id });
+  const remaining = (await service.call('providers.list', { kind }))
+    .translation;
+  assert.ok(!remaining.some((p) => p.id === id));
+  assert.equal(
+    remaining.find((p) => p.id === primary.id).fallbackProviderIds,
+    undefined,
+  );
+  handlers.delete('setTranslationProviders');
+  handlers.delete('getTranslationProviders');
+  configValues.delete('translationProviders');
+  configValues.delete('providerVersion');
+  console.log(
+    'PASS v' + version + ' provider migration keeps user IDs editable',
+  );
+}
+
 async function main() {
+  await providerMigrationKeepsUserIds(27);
+  await providerMigrationKeepsUserIds(26);
   const { setTaskRunServiceResolver } = load(
     definition('main/helpers/taskRuns/access.ts'),
   );

@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import type { IFiles } from '../../../types';
 import {
   TASK_RUN_SCHEMA_VERSION,
   buildFileStagePlan,
   isRunLocked,
   type TaskRun,
+  type FileRun,
   type TaskDraft,
   type AttemptToken,
   type StageRun,
@@ -26,6 +28,71 @@ export function stableJson(value: any): string {
       .join(',')}}`;
   return JSON.stringify(value);
 }
+const COMPATIBLE_MEDIA_EXTENSIONS = new Set([
+  '.mp4',
+  '.avi',
+  '.mov',
+  '.mkv',
+  '.flv',
+  '.wmv',
+  '.webm',
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.aac',
+  '.wma',
+  '.flac',
+  '.m4a',
+  '.aiff',
+  '.ape',
+  '.opus',
+  '.ac3',
+  '.amr',
+  '.au',
+  '.mid',
+  '.3gp',
+  '.asf',
+  '.rm',
+  '.rmvb',
+  '.vob',
+  '.ts',
+  '.mts',
+  '.m2ts',
+]);
+
+const COMPATIBLE_SUBTITLE_EXTENSIONS = new Set([
+  '.srt',
+  '.vtt',
+  '.ass',
+  '.ssa',
+  '.lrc',
+  '.txt',
+]);
+
+const APPENDABLE_RUN_STATUSES = new Set([
+  'preparing',
+  'queued',
+  'running',
+  'pausing',
+  'paused',
+  'waiting_review',
+]);
+
+export function isFileCompatibleWithTaskType(
+  filePath: string,
+  taskType: string,
+): boolean {
+  const ext = path.extname(filePath || '').toLowerCase();
+  if (!ext) return false;
+  if (taskType === 'translateOnly') {
+    return COMPATIBLE_SUBTITLE_EXTENSIONS.has(ext);
+  }
+  if (taskType === 'generateOnly' || taskType === 'generateAndTranslate') {
+    return COMPATIBLE_MEDIA_EXTENSIONS.has(ext);
+  }
+  return false;
+}
+
 export const digestValue = (value: unknown) =>
   createHash('sha256').update(stableJson(value)).digest('hex');
 export function assertValidRunInput(input: {
@@ -49,6 +116,40 @@ export function assertValidRunInput(input: {
   )
     throw new Error('TASK_SUBMISSION_INVALID');
 }
+
+function createFileRun(file: IFiles, config: TaskRun['config']): FileRun {
+  const plan = buildFileStagePlan(file, config);
+  const bilingual =
+    plan.includes('translateSubtitle') &&
+    (config.translateContent === 'sourceAndTranslate' ||
+      config.translateContent === 'translateAndSource');
+  // v2: provider parameters in refinement and rendered source in export.
+  // v3: re-render bilingual delivery only, without repeating paid translation.
+  const versions: Partial<Record<StageId, number>> = {
+    refineSubtitle: 2,
+    exportSubtitle: bilingual ? 3 : 2,
+  };
+  return {
+    fileId: file.uuid,
+    input: structuredClone(file),
+    projection: structuredClone(file),
+    stages: Object.fromEntries(
+      plan.map((id, i) => [
+        id,
+        {
+          id,
+          version: versions[id] ?? 1,
+          dependencies: i ? [plan[i - 1]] : [],
+          status: 'pending',
+          progress: 0,
+          sequence: 0,
+          artifacts: [],
+        },
+      ]),
+    ),
+  };
+}
+
 export function createTaskRunService(
   store: TaskRunStore,
   options: {
@@ -264,29 +365,7 @@ export function createTaskRunService(
         createdAt: now,
         updatedAt: now,
         commands: {},
-        files: input.files.map((file) => {
-          const plan = buildFileStagePlan(file, input.config);
-          return {
-            fileId: file.uuid,
-            input: structuredClone(file),
-            projection: structuredClone(file),
-            stages: Object.fromEntries(
-              plan.map((id, i) => [
-                id,
-                {
-                  id,
-                  // Version 2 retains rendered source SRT and provider filenames.
-                  version: id === 'exportSubtitle' ? 2 : 1,
-                  dependencies: i ? [plan[i - 1]] : [],
-                  status: 'pending',
-                  progress: 0,
-                  sequence: 0,
-                  artifacts: [],
-                },
-              ]),
-            ),
-          };
-        }),
+        files: input.files.map((file) => createFileRun(file, input.config)),
       };
       save(run);
       return { runId: run.runId, duplicate: false };
@@ -363,6 +442,94 @@ export function createTaskRunService(
       }
       run.commands[input.requestId] = { fingerprint };
       return save(run);
+    },
+    appendFiles(input: {
+      projectId: string;
+      expectedRunId: string;
+      files: IFiles[];
+    }) {
+      const run = get(input.projectId);
+      if (!run || run.runId !== input.expectedRunId)
+        throw new Error('TASK_RUN_CONFLICT');
+      if (run.legacy) throw new Error('TASK_HISTORY_READ_ONLY');
+      if (!APPENDABLE_RUN_STATUSES.has(run.status))
+        throw new Error('TASK_RUN_CONFLICT');
+
+      const seenIds = new Set(run.files.map((f) => f.fileId));
+      const seenPaths = new Set(run.files.map((f) => f.input.filePath));
+      const addedFiles: IFiles[] = [];
+      const addedFileIds: string[] = [];
+      let skippedDuplicates = 0;
+      let rejectedIncompatible = 0;
+
+      for (const file of input.files || []) {
+        if (
+          !file?.uuid ||
+          typeof file.filePath !== 'string' ||
+          !file.filePath
+        ) {
+          rejectedIncompatible++;
+          continue;
+        }
+        if (
+          !isFileCompatibleWithTaskType(file.filePath, run.config?.taskType)
+        ) {
+          rejectedIncompatible++;
+          continue;
+        }
+        if (seenIds.has(file.uuid) || seenPaths.has(file.filePath)) {
+          skippedDuplicates++;
+          continue;
+        }
+        seenIds.add(file.uuid);
+        seenPaths.add(file.filePath);
+
+        run.files.push(createFileRun(file, run.config));
+        addedFiles.push(structuredClone(file));
+        addedFileIds.push(file.uuid);
+      }
+
+      if (!addedFileIds.length) {
+        return {
+          run,
+          addedFileIds,
+          skippedDuplicates,
+          rejectedIncompatible,
+        };
+      }
+
+      if (run.status === 'waiting_review') {
+        run.status = 'queued';
+      }
+      aggregate(run);
+
+      // Preserve existing draft config and file bindings (e.g. edited manuscriptPath);
+      // only append the newly accepted files.
+      const prevDraft = store.readDraft(input.projectId);
+      if (prevDraft) {
+        const draftIds = new Set(prevDraft.files.map((f) => f.uuid));
+        const draftPaths = new Set(prevDraft.files.map((f) => f.filePath));
+        const toAppend = addedFiles.filter(
+          (f) => !draftIds.has(f.uuid) && !draftPaths.has(f.filePath),
+        );
+        store.writeDraft(input.projectId, {
+          revision: prevDraft.revision + 1,
+          basedOnRunId: undefined,
+          config: structuredClone(prevDraft.config),
+          files: [
+            ...prevDraft.files.map((f) => structuredClone(f)),
+            ...toAppend,
+          ],
+        });
+      }
+
+      const saved = save(run);
+      return {
+        run: saved,
+        addedFileIds,
+        skippedDuplicates,
+        rejectedIncompatible,
+      };
     },
     beginStage(
       projectId: string,

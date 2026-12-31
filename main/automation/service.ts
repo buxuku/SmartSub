@@ -334,6 +334,7 @@ export class AutomationService {
         const keys = {
           builtin: 'modelsInstalled',
           fasterWhisper: 'fasterWhisperModelsInstalled',
+          qwenGpu: 'qwenGpuModelsInstalled',
           funasr: 'funasrAsrModelsInstalled',
           qwen: 'qwenModelsInstalled',
           fireRedAsr: 'fireRedModelsInstalled',

@@ -32,6 +32,7 @@ import {
   getEngineAdapterForTask,
 } from './engines/registry';
 import { getPythonRuntimeManager } from './pythonRuntime';
+import { withPythonSidecarSlot } from './qwenGpu/sidecar';
 import {
   acquireTaskPowerSaveBlocker,
   releaseTaskPowerSaveBlocker,
@@ -306,13 +307,14 @@ async function initializeTaskRun(event: any, formData: any, files: IFiles[]) {
     // 按本批任务携带的引擎预热（缺省回退全局/默认）。
     const batchAdapter = getEngineAdapterForTask(formData);
     if (batchAdapter.requiresRuntime && batchAdapter.pyEngineId) {
-      // Python 运行时引擎（faster-whisper）：先拉起 sidecar 再预热。
-      void getPythonRuntimeManager()
-        .ensureStarted(batchAdapter.pyEngineId)
-        .then(() => batchAdapter.prewarm?.(formData))
-        .catch((e) =>
-          logMessage(`engine warmup failed (non-fatal): ${e}`, 'warning'),
-        );
+      // 预热启动也会切换 sidecar，不能在转写或模型导入提交中途抢占。
+      const engineId = batchAdapter.pyEngineId;
+      void withPythonSidecarSlot(async () => {
+        await getPythonRuntimeManager().ensureStarted(engineId);
+        batchAdapter.prewarm?.(formData);
+      }).catch((e) =>
+        logMessage(`engine warmup failed (non-fatal): ${e}`, 'warning'),
+      );
     } else if (batchAdapter.prewarm) {
       // 无 Python 的引擎（funasr/sherpa）：worker 线程直接预加载模型。
       batchAdapter.prewarm(formData);
@@ -367,7 +369,18 @@ function queueManagedRun(
       formData: run.config,
     });
   }
+  runtime.completed = run.files.filter((f) => {
+    const stages = Object.values(f.stages);
+    return (
+      stages.length > 0 &&
+      stages.every((s) =>
+        ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(s.status),
+      )
+    );
+  }).length;
   runtime.total = run.files.length;
+  updateTaskbarProgress();
+  syncTranscriptionPowerSaveBlocker();
   dispatchEvent = event;
   isProcessing = true;
   void processNextTasks(event);
@@ -439,6 +452,26 @@ export function setupTaskProcessor(mainWindow: BrowserWindow) {
       cancelManagedRuntime(input.projectId, event);
     return run;
   });
+  ipcMain.handle(
+    'taskRuns:appendFiles',
+    (
+      event,
+      input: { projectId: string; expectedRunId: string; files: IFiles[] },
+    ) => {
+      const service = taskRunService();
+      if (!service) throw new Error('TASK_RUNTIME_NOT_INITIALIZED');
+      const res = service.appendFiles(input);
+      if (
+        res.addedFileIds.length > 0 &&
+        !['paused', 'pausing', 'cancelling', 'cancelled'].includes(
+          res.run.status,
+        )
+      ) {
+        queueManagedRun(input.projectId, res.addedFileIds, event);
+      }
+      return res;
+    },
+  );
   ipcMain.handle(
     'submitTask',
     (event, payload: TaskSubmission): TaskSubmissionResult => {

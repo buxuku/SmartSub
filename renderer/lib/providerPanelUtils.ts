@@ -111,6 +111,7 @@ const PROVIDER_ERROR_KEYS = [
   'missingKeyOrSecret',
   'not supported language',
   'Unknown translation provider',
+  'model name is required',
 ] as const;
 
 export function formatProviderError(

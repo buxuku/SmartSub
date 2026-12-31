@@ -217,6 +217,7 @@
   "providerError": {
     "missingKeyOrSecret": "缺少 API Key 或密钥，请检查配置",
     "not_supported_language": "不支持该语言组合",
+    "model_name_is_required": "模型名称为空，请为该翻译服务填写模型名称",
     "Unknown_translation_provider": "未知翻译服务商",
     "unauthorized": "认证失败，请检查 API Key",
     "api_key_not_valid": "API Key 无效，请填写正确的密钥"

@@ -5,7 +5,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProviderTextDrafts } from '../../hooks/useProviderPersistence';
 import { buildTtsViews } from '../../../types/ttsProvider';
-import type { TtsVoiceEntry } from '../../../types/ttsVoice';
+import {
+  parseTtsVoiceMetadata,
+  type TtsVoiceEntry,
+} from '../../../types/ttsVoice';
 import { useTranslation } from 'next-i18next';
 import {
   AlertTriangle,
@@ -53,6 +56,10 @@ import {
   buildTtsInstanceFromPreset,
   getBuiltinTtsVoiceLabels,
   isTtsProviderConfigured,
+  isOldElevenLabsDefault,
+  isDirectOpenAiTts,
+  isTtsSpeechModelSupported,
+  TTS_OPENAI_COMPATIBLE,
   parseTtsVoiceLabels,
   parseTtsVoices,
   resolveTtsVoiceLabel,
@@ -104,6 +111,13 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
     details?: string;
   } | null>(null);
   const [voiceError, setVoiceError] = useState('');
+  // A fetched catalog is a transient choice, not a replacement for saved IDs.
+  const [accountVoices, setAccountVoices] = useState<TtsVoiceEntry[] | null>(
+    null,
+  );
+  useEffect(() => {
+    setAccountVoices(null);
+  }, [view.viewId, instance?.id, instance?.apiKey, instance?.apiUrl]);
   const operationEpoch = useRef(0);
   const operationIdentity = JSON.stringify([view.viewId, instance]);
   const identityRef = useRef(operationIdentity);
@@ -131,6 +145,10 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
     [type, preset],
   );
 
+  const provider = instance ?? defaults;
+  const directOpenAi =
+    type.id === TTS_OPENAI_COMPATIBLE && isDirectOpenAiTts(provider.apiUrl);
+
   const handleField = (key: string, value: string | number | boolean) => {
     if (instance) {
       onUpdateField(instance.id, key, value);
@@ -157,7 +175,15 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
       };
       if (!current()) return;
       if (res?.needsConfig) {
-        setTestResult({ ok: false, message: t('cloudAsr.testNeedsConfig') });
+        const missingSpeechModel =
+          type.id === TTS_OPENAI_COMPATIBLE &&
+          !isTtsSpeechModelSupported(target.apiUrl, String(target.model ?? ''));
+        setTestResult({
+          ok: false,
+          message: missingSpeechModel
+            ? t(directOpenAi ? 'ttsOpenAiSpeechTips' : 'ttsModelTips')
+            : t('cloudAsr.testNeedsConfig'),
+        });
       } else if (res?.ok) {
         setTestResult({ ok: true, message: t('dubbingBlock.testSuccess') });
         toast.success(t('dubbingBlock.testSuccess'));
@@ -191,7 +217,7 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
 
   /**
    * 在线拉取音色（voiceListMode 类型）：
-   * - replace（ElevenLabs）：清单替换为账号实际可用集 + 回填 id→名称映射；
+   * - choose（ElevenLabs）：展示当前账号的候选，由用户显式添加；
    * - label（Azure，区域全量 700+）：仅回填名称映射，不动当前清单。
    * 标签与工作台下拉均按名称展示。
    */
@@ -203,6 +229,7 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
       token === operationEpoch.current && identity === identityRef.current;
     const target = instance ?? defaults;
     setFetchingVoices(true);
+    setAccountVoices(null);
     setVoiceError('');
     try {
       const res = (await window?.ipc?.invoke('listTtsVoices', target)) as {
@@ -211,12 +238,17 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
         detail?: string;
       };
       if (!current()) return;
+      if (res?.ok && type.voiceListMode === 'choose' && res.voices) {
+        setAccountVoices(res.voices);
+        if (res.voices.length)
+          toast.success(
+            t('ttsServices.fetchVoicesDone', { count: res.voices.length }),
+          );
+        return;
+      }
       if (res?.ok && res.voices?.length) {
         const id = instance?.id ?? onMaterialize(type.id, preset?.id);
         if (!id) return;
-        if (type.voiceListMode === 'replace') {
-          onUpdateField(id, 'voices', res.voices.map((v) => v.id).join(', '));
-        }
         onUpdateField(
           id,
           'voiceLabels',
@@ -237,11 +269,9 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
           ),
         );
         toast.success(
-          type.voiceListMode === 'replace'
-            ? t('ttsServices.fetchVoicesDone', { count: res.voices.length })
-            : t('ttsServices.fetchVoicesLabeled', {
-                count: res.voices.length,
-              }),
+          t('ttsServices.fetchVoicesLabeled', {
+            count: res.voices.length,
+          }),
         );
       } else {
         setVoiceError(
@@ -303,19 +333,89 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
     setVoiceDraft('');
   };
 
+  const renderAccountVoices = (voices: string[]) => {
+    const knownIds = new Set(accountVoices?.map((v) => v.id));
+    const legacy = voices.filter(
+      (id) =>
+        isOldElevenLabsDefault(id) && (!accountVoices || knownIds.has(id)),
+    );
+    const missing = accountVoices
+      ? voices.filter((id) => !knownIds.has(id))
+      : [];
+    const choices = accountVoices?.filter((v) => !isOldElevenLabsDefault(v.id));
+    const names = (ids: string[]) =>
+      ids.map((id) => resolveTtsVoiceLabel(provider, id)).join(', ');
+    const add = (id: string) => {
+      const entry = choices?.find((v) => v.id === id);
+      if (!entry || voices.includes(id)) return;
+      const { name, id: voiceId, ...metadata } = entry;
+      writeVoices([...voices, voiceId]);
+      handleField(
+        'voiceLabels',
+        JSON.stringify({ ...parseTtsVoiceLabels(provider), [voiceId]: name }),
+      );
+      handleField(
+        'voiceMetadata',
+        JSON.stringify({
+          ...parseTtsVoiceMetadata(provider.voiceMetadata),
+          [voiceId]: metadata,
+        }),
+      );
+    };
+    return (
+      <div className="space-y-1.5">
+        {legacy.length > 0 && (
+          <p role="alert" className="break-words text-xs text-warning">
+            {t('ttsServices.elevenLegacy', { voices: names(legacy) })}
+          </p>
+        )}
+        {missing.length > 0 && (
+          <p role="alert" className="break-words text-xs text-warning">
+            {t('ttsServices.elevenMissing', { voices: names(missing) })}
+          </p>
+        )}
+        {choices &&
+          (choices.length ? (
+            <select
+              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              aria-label={t('ttsServices.elevenChoose')}
+              value=""
+              onChange={(event) => add(event.target.value)}
+            >
+              <option value="" disabled>
+                {t('ttsServices.elevenChoose')}
+              </option>
+              {choices.map(({ id, name }) => (
+                <option key={id} value={id} disabled={voices.includes(id)}>
+                  {name} · {id}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p role="alert" className="text-xs text-warning">
+              {t('ttsServices.elevenEmpty')}
+            </p>
+          ))}
+      </div>
+    );
+  };
+
   /**
    * 音色清单标签录入（数据仍存规范逗号串，仅录入交互结构化，形制 ASR models）。
-   * 名称映射 = 实例拉取的 voiceLabels ∪ 类型内置目录（豆包/ElevenLabs 预填集），
+   * ElevenLabs 的历史标签仅用于显示（可能来自旧账号），不能作为补全来源。
    * 输入草稿按「名称/ID 包含匹配」出自动补全，上下键选择、回车录入
    * （未选中项时回车按原文提交）。
    */
   const renderVoicesField = () => {
     const voices = currentVoices();
     const labelSource = instance ?? defaults;
-    const labelMap = {
-      ...getBuiltinTtsVoiceLabels(type.id),
-      ...parseTtsVoiceLabels(labelSource),
-    };
+    const labelMap: Record<string, string> =
+      type.voiceListMode === 'choose'
+        ? {}
+        : {
+            ...getBuiltinTtsVoiceLabels(type.id),
+            ...parseTtsVoiceLabels(labelSource),
+          };
     const hasLabels =
       Boolean(type.voiceListMode) || Object.keys(labelMap).length > 0;
 
@@ -406,6 +506,7 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
             className="min-w-28 flex-1 bg-transparent font-mono text-sm outline-none placeholder:text-muted-foreground"
           />
         </div>
+        {type.voiceListMode === 'choose' && renderAccountVoices(voices)}
         {suggestions.length > 0 && (
           <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover py-1 shadow-md">
             {suggestions.map(([id, name], i) => (
@@ -545,10 +646,16 @@ const TtsProviderPanel: React.FC<TtsProviderPanelProps> = ({
             className={/url|key/i.test(field.key) ? 'font-mono' : undefined}
           />
         )}
-        {field.tips && (
-          <p className="text-xs text-muted-foreground">
-            {t(field.tips, { defaultValue: '' })}
+        {field.key === 'model' && directOpenAi ? (
+          <p role="status" className="text-xs text-warning">
+            {t('ttsOpenAiSpeechTips')}
           </p>
+        ) : (
+          field.tips && (
+            <p className="text-xs text-muted-foreground">
+              {t(field.tips, { defaultValue: '' })}
+            </p>
+          )
         )}
       </div>
     );

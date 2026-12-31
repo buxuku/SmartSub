@@ -25,6 +25,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const Module = require('node:module');
 const ts = require('typescript');
 
@@ -43,13 +44,18 @@ const logs = [];
 /** Replaces translationProvider's registry (and every service it would pull in). */
 const TRANSLATOR_MAP = {};
 
+let refineProviders = [];
+let refineUserData;
 const electronStub = {
   app: {
     getAppPath: () => repoRoot,
-    getPath: () => path.join(repoRoot, 'node_modules', '.cache'),
+    getPath: (key) =>
+      (key === 'userData' && refineUserData) ||
+      path.join(repoRoot, 'node_modules', '.cache'),
     getVersion: () => '0.0.0-test',
   },
   BrowserWindow: { getAllWindows: () => [] },
+  ipcMain: { handle() {} },
 };
 
 // Stubs are keyed by resolved file path: the sources import these modules with
@@ -61,12 +67,18 @@ const stubsByFile = new Map([
       logMessage(message, level = 'info') {
         logs.push({ level, message: String(message) });
       },
-      store: { get: () => ({}) },
+      store: {
+        get: (key) => (key === 'translationProviders' ? refineProviders : {}),
+      },
     },
   ],
   [
     path.join(mainDir, 'helpers', 'glossaryManager.ts'),
-    { logGlossaryMatches() {} },
+    {
+      logGlossaryMatches() {},
+      describeGlossaryContext: (label) => label,
+      getTaskGlossaryResolution: () => null,
+    },
   ],
   [
     path.join(mainDir, 'translate', 'services', 'translationProvider.ts'),
@@ -1063,6 +1075,186 @@ test('limits do not disturb a healthy request', async () => {
     assert.equal(server.requests(), 1);
   } finally {
     await server.close();
+  }
+});
+
+test('task refinement keeps custom parameters but controls streaming and output format', async () => {
+  const requests = [];
+  const transcript = 'The test is ready';
+  const server = await startServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const {
+      model,
+      messages,
+      temperature,
+      top_p,
+      stream,
+      stream_options,
+      response_format,
+    } = JSON.parse(body);
+    const pass = messages.some((message) =>
+      message.content.includes('subtitle segmentation expert'),
+    )
+      ? 'segmentation'
+      : 'correction';
+    requests.push({
+      pass,
+      model,
+      header: req.headers['x-fixture'],
+      temperature,
+      top_p,
+      stream,
+      stream_options,
+      format: response_format?.type ?? response_format,
+    });
+    // Reject streaming options on non-streaming requests, and simulate a
+    // provider without structured output support for the explicit selection.
+    if (
+      (!stream && stream_options !== undefined) ||
+      (model === 'explicit' && response_format !== undefined)
+    ) {
+      const message =
+        stream_options !== undefined
+          ? 'stream_options requires stream: true'
+          : 'response_format is not supported';
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message } }));
+      return;
+    }
+    const answer =
+      pass === 'segmentation'
+        ? transcript
+        : JSON.stringify({ 1: { src: transcript, tr: `${transcript}.` } });
+    if (stream) {
+      res.setHeader('content-type', 'text/event-stream');
+      res.end(
+        `data: ${JSON.stringify({
+          id: 'chatcmpl-test',
+          object: 'chat.completion.chunk',
+          created: 0,
+          model,
+          choices: [
+            { index: 0, delta: { content: answer }, finish_reason: null },
+          ],
+        })}\n\ndata: [DONE]\n\n`,
+      );
+      return;
+    }
+    answerWith(answer)(req, res);
+  });
+  refineUserData = await fs.promises.mkdtemp(
+    path.join(os.tmpdir(), 'smartsub-refine-params-'),
+  );
+  try {
+    const {
+      configurationManager,
+    } = require('../main/service/configurationManager.ts');
+    const {
+      runSubtitleRefineStage,
+    } = require('../main/helpers/subtitleRefineStage.ts');
+    const { runWithTaskContext } = require('../main/helpers/taskContext.ts');
+    TRANSLATOR_MAP.openai = require('../main/service/openai.ts').default;
+    refineProviders = ['translation', 'explicit', 'unconfigured'].map((id) => ({
+      ...openAiProvider(server.port),
+      id,
+      name: id,
+      type: 'openai',
+      isAi: true,
+      modelName: id,
+      structuredOutput: id === 'unconfigured' ? 'disabled' : 'json_schema',
+    }));
+    const save = (id, header, temperature, extra) =>
+      configurationManager.saveConfiguration(id, {
+        headerParameters: { 'X-Fixture': header },
+        bodyParameters: { temperature, top_p: 0.85, stream: true, ...extra },
+        configVersion: '1.2.0',
+        lastModified: 1,
+      });
+    const streaming = { stream_options: { include_usage: true } };
+    const json = { response_format: { type: 'json_object' } };
+    await save('translation', 'follow', 0.7, streaming);
+    await save('explicit', 'explicit-before', 0.8, { ...streaming, ...json });
+    const frozen = configurationManager.getTaskSnapshot();
+    const originalFrozen = structuredClone(frozen);
+    await save('explicit', 'explicit-after', 0.9, json);
+    const saved = configurationManager.getTaskSnapshot();
+    const srtFile = path.join(refineUserData, 'generated.srt');
+    const fallback = ['json_schema', 'json_object', undefined];
+    for (const fixture of [
+      {
+        id: 'translation',
+        header: 'follow',
+        temperature: 0.7,
+        correctionFormats: ['json_schema'],
+      },
+      {
+        id: 'explicit',
+        setting: 'explicit',
+        header: 'explicit-after',
+        temperature: 0.9,
+        correctionFormats: fallback,
+      },
+      {
+        id: 'explicit',
+        setting: 'explicit',
+        header: 'explicit-before',
+        temperature: 0.8,
+        correctionFormats: fallback,
+        context: { resolvedConfig: { providerParameters: frozen } },
+      },
+      {
+        id: 'unconfigured',
+        setting: 'unconfigured',
+        temperature: 0.3,
+        correctionFormats: [undefined],
+      },
+    ]) {
+      const before = requests.length;
+      await fs.promises.writeFile(
+        srtFile,
+        `1\n00:00:00,000 --> 00:00:02,000\n${transcript}\n`,
+      );
+      const file = { srtFile, fileName: 'fixture' };
+      await runWithTaskContext(fixture.context ?? {}, () =>
+        runSubtitleRefineStage({ sender: { send() {} } }, file, {
+          aiSegmentation: true,
+          aiCorrection: true,
+          translateProvider: 'translation',
+          refineProvider: fixture.setting,
+          sourceLanguage: 'en',
+        }),
+      );
+      assert.equal(file.refineSubtitle, 'done');
+      const common = {
+        model: fixture.id,
+        header: fixture.header,
+        temperature: fixture.temperature,
+        top_p: fixture.id === 'unconfigured' ? undefined : 0.85,
+        stream: false,
+        stream_options: undefined,
+      };
+      assert.deepEqual(requests.slice(before), [
+        { ...common, pass: 'segmentation', format: undefined },
+        ...fixture.correctionFormats.map((format) => ({
+          ...common,
+          pass: 'correction',
+          format,
+        })),
+      ]);
+      assert.equal(file.refineSubtitleError, undefined);
+      assert.match(
+        await fs.promises.readFile(srtFile, 'utf8'),
+        /The test is ready\./,
+      );
+    }
+    assert.deepEqual(frozen, originalFrozen);
+    assert.deepEqual(configurationManager.getTaskSnapshot(), saved);
+  } finally {
+    refineProviders = [];
+    await server.close();
+    await fs.promises.rm(refineUserData, { recursive: true, force: true });
+    refineUserData = undefined;
   }
 });
 

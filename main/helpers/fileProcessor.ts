@@ -390,7 +390,7 @@ async function processFileImpl(
       '.ssa',
       '.lrc',
       '.txt',
-    ].includes(fileExtension);
+    ].includes(String(fileExtension || '').toLowerCase());
     // 配对模式：媒体文件携带既有字幕 → 跳过提取/听写，字幕语义等同用户导入
     // （绝不改写/转换/删除用户的字幕文件）
     const hasProvidedSubtitle = Boolean(

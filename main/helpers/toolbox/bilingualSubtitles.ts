@@ -6,6 +6,12 @@
  */
 
 import fs from 'fs';
+import { bilingualContentType } from '../dubbing/bilingualScript';
+import {
+  alignSidecarCues,
+  findDubbingProofreadDataFile,
+} from '../dubbing/speakerMetadata';
+import { isBilingualDuplicate } from '../subtitleLayout';
 import {
   reserveToolboxOutput,
   toolboxOutputDirectory,
@@ -14,7 +20,9 @@ import {
 import path from 'path';
 import { decodeBufferToString, encodeStringToBuffer } from './encodingDetector';
 import {
+  detectSubtitleFormatByExtension,
   detectSubtitleFormatFromContent,
+  getFormatExtension,
   parseSubtitleCues,
   serializeSubtitleCues,
   type SubtitleCue,
@@ -59,14 +67,10 @@ export async function mergeBilingualSubtitles(
       sDecoded.text,
     );
 
-    const ext = path.extname(primaryPath) || '.srt';
-    const baseName = path.basename(primaryPath, ext);
-    const dir = outputPath
-      ? path.dirname(outputPath)
-      : path.dirname(primaryPath);
-    const desiredOutput =
-      outputPath || path.join(dir, `${baseName}_bilingual${ext}`);
-    const format = detectSubtitleFormatFromContent(desiredOutput, '');
+    const explicitFormat = outputPath
+      ? detectSubtitleFormatByExtension(outputPath)
+      : null;
+    const format: SubtitleFormat = explicitFormat || pFormat;
 
     const parseOptions = { keepVttReferences: format === 'vtt' };
     const pCues = parseSubtitleCues(pDecoded.text, pFormat, parseOptions);
@@ -116,10 +120,23 @@ export async function mergeBilingualSubtitles(
       };
     });
 
-    const outContent = serializeSubtitleCues(
-      mergedCues,
-      format as SubtitleFormat,
+    const dir = toolboxOutputDirectory(
+      outputPath ? path.dirname(outputPath) : undefined,
+      primaryPath,
     );
+    const rawExt = path.extname(primaryPath);
+    const baseName = rawExt
+      ? path.basename(primaryPath, rawExt)
+      : path.basename(primaryPath);
+    const primaryExtFormat = detectSubtitleFormatByExtension(primaryPath);
+    const defaultExt =
+      rawExt && primaryExtFormat && primaryExtFormat !== 'txt'
+        ? rawExt
+        : getFormatExtension(format);
+
+    const desiredOutput =
+      outputPath || path.join(dir, `${baseName}_bilingual${defaultExt}`);
+    const outContent = serializeSubtitleCues(mergedCues, format);
 
     const encoded = encodeStringToBuffer(outContent, 'utf-8');
     const targetOutput = reserveToolboxOutput(desiredOutput);
@@ -173,9 +190,26 @@ export async function splitBilingualSubtitles(
     const part1Cues: SubtitleCue[] = [];
     const part2Cues: SubtitleCue[] = [];
 
-    for (const cue of cues) {
+    // A deduplicated column may wrap. Only an owning sidecar can tell it
+    // apart from two languages; keep the legacy split for external files.
+    const sidecar = findDubbingProofreadDataFile(filePath)?.data;
+    const aligned =
+      sidecar && bilingualContentType(sidecar.meta, filePath)
+        ? alignSidecarCues(cues, sidecar.cues)
+        : [];
+    for (const [index, cue] of cues.entries()) {
+      const match = aligned[index];
+      const pair = match === undefined ? undefined : sidecar?.cues[match];
+      const singleColumn =
+        pair &&
+        isBilingualDuplicate(pair.source, pair.target) &&
+        (isBilingualDuplicate(cue.text, pair.target) ||
+          isBilingualDuplicate(
+            cue.text.replace(/^\[[^\]\r\n]+\]\s+/u, ''),
+            pair.target,
+          ));
       const lines = cue.text.split('\n').filter((l) => l.trim() !== '');
-      if (lines.length >= 2) {
+      if (lines.length >= 2 && !singleColumn) {
         part1Cues.push({ ...cue, text: lines[0] });
         part2Cues.push({ ...cue, text: lines.slice(1).join('\n') });
       } else {
@@ -186,8 +220,15 @@ export async function splitBilingualSubtitles(
     }
 
     const dir = toolboxOutputDirectory(outputDir, filePath);
-    const ext = path.extname(filePath) || '.srt';
-    const baseName = path.basename(filePath, ext);
+    const rawExt = path.extname(filePath);
+    const baseName = rawExt
+      ? path.basename(filePath, rawExt)
+      : path.basename(filePath);
+    const sourceExtFormat = detectSubtitleFormatByExtension(filePath);
+    const ext =
+      rawExt && sourceExtFormat && sourceExtFormat !== 'txt'
+        ? rawExt
+        : getFormatExtension(format as SubtitleFormat);
 
     const content1 = encodeStringToBuffer(
       serializeSubtitleCues(part1Cues, format as SubtitleFormat),

@@ -21,6 +21,12 @@ export function invalidEngineSettings(
         return !['auto', 'cpu', 'cuda'].includes(value as string);
       case 'fasterWhisperComputeType':
         return !FASTER_WHISPER_COMPUTE_TYPES.includes(value as any);
+      case 'qwenGpuDevice':
+        return !['cuda', 'auto', 'cpu'].includes(value as string);
+      case 'qwenGpuDtype':
+        return !['auto', 'bfloat16', 'float16', 'float32'].includes(
+          value as string,
+        );
       case 'whisperCommand':
         return typeof value !== 'string';
       case 'useLocalWhisper':

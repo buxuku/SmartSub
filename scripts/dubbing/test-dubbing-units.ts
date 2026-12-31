@@ -112,7 +112,10 @@ import {
   composeDisplayText,
   resolveDubbingScript,
 } from '../../main/helpers/dubbing/bilingualScript';
-import { layoutSubtitleColumns } from '../../main/helpers/subtitleLayout';
+import {
+  layoutSubtitleColumns,
+  renderBilingualCueText,
+} from '../../main/helpers/subtitleLayout';
 import { renderTemplate } from '../../main/helpers/template';
 import { CONTENT_TEMPLATES } from '../../main/translate/constants';
 import { prefixTextWithSpeakerNames } from '../../types/proofreadData';
@@ -1270,6 +1273,11 @@ function cue(
     'labels: 未拉取时回落内置 premade 映射',
   );
   eq(
+    resolveTtsVoiceLabel(labeled, 'cgSgspJ2msm6clMCkdW9'),
+    'Jessica',
+    'labels: 内置 premade 映射名称与官方一致',
+  );
+  eq(
     resolveTtsVoiceLabel(labeled, 'unknown-id'),
     'unknown-id',
     'labels: 无映射原样展示 id',
@@ -2317,6 +2325,49 @@ function cue(
       [],
       'bilingual script: 生产排版写出的双语字幕都能定位译文并原样还原',
     );
+  }
+
+  // 去重后仅余带前缀的译文；覆盖当前常规输出和译文自身折成两行的排版。
+  for (const order of ['sourceAndTranslate', 'translateAndSource'] as const) {
+    const label = '[Alice] ';
+    const long = 'Welcome to the show, everyone.';
+    const original = label + renderBilingualCueText('OK!', 'ok', order);
+    const wrapped = layoutSubtitleColumns(
+      long,
+      long,
+      order,
+      { subtitleLayout: 'two-line', subtitleLineWidth: 16 },
+      label,
+    );
+    eq(original, '[Alice] ok', `${order}: 常规排版去重后保留译文和前缀`);
+    ok(wrapped.includes('\n'), `${order}: 去重后的长译文实际折行`);
+    const script = resolveDubbingScript(
+      delivered,
+      parsed([original, wrapped, '[Alice] Edited', '[Music] OK']),
+      sidecarOf(order, [
+        { source: 'OK!', target: 'ok' },
+        { source: long, target: long },
+        { source: 'OK', target: 'OK' },
+        { source: 'Hello', target: 'OK' },
+      ]),
+    );
+    eq(script.unresolved, [2, 3], `${order}: 不猜测已改动或非去重的括号文本`);
+    const prefix = order === 'translateAndSource' ? label : '';
+    for (const [i, text] of [original, wrapped].entries()) {
+      const cue = script.cues[i];
+      const name = `${order} / ${i}: 去重译文`;
+      eq(cue.text, prefix + (i ? long : 'ok'), `${name}遵守语序的前缀约定`);
+      eq(cue.display?.from, 0, `${name}从首行开始`);
+      eq(cue.display?.to, text.split('\n').length, `${name}覆盖全部折行`);
+      eq(composeDisplayText(cue), text, `${name}未编辑时原样还原`);
+      for (const edit of ['Edited', '[Alice] Edited']) {
+        eq(
+          composeDisplayText({ ...cue, text: edit }),
+          '[Alice] Edited',
+          `${name}编辑后保留且只保留一次说话人名：${edit}`,
+        );
+      }
+    }
   }
 
   // 顺延字幕展示文本：没改过原样还原，改过只替换译文行

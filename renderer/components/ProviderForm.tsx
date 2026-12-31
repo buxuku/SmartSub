@@ -98,6 +98,8 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
   const parameterCloseGuard = useRef<(() => Promise<boolean>) | null>(null);
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const didAutoFocus = useRef(false);
+  // 同一服务商切换实例或端点时，旧请求不得覆盖当前模型列表
+  const openaiCompatRequestSeq = useRef<Record<string, number>>({});
 
   const OPENAI_COMPAT_PROVIDERS: Record<
     string,
@@ -107,6 +109,13 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     }
   > = {
     DeerAPI: { fallbackModels: ['gpt-3.5-turbo', 'gpt-4'] },
+    indexTranslate: {
+      fallbackModels: [
+        'Index-Translate-9B',
+        'Index-Translate-2B',
+        'Index-Translate-35B-A3B',
+      ],
+    },
     deepseek: {
       fallbackModels: ['deepseek-chat', 'deepseek-reasoner'],
     },
@@ -163,14 +172,27 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     }
   };
 
-  const fetchOpenAICompatModels = async (
-    providerType: string,
-    apiUrl: string,
-    apiKey: string,
-  ) => {
-    if (!apiUrl || !apiKey) return;
+  const hasModelCredentials = [values.apiUrl, values.apiKey].every(
+    (value) => typeof value === 'string' && value.trim() !== '',
+  );
+
+  const resetOpenAICompatModels = (providerType: string) => {
+    const requestId = (openaiCompatRequestSeq.current[providerType] || 0) + 1;
+    openaiCompatRequestSeq.current[providerType] = requestId;
+    setOpenaiCompatModels((prev) =>
+      prev[providerType]?.length ? { ...prev, [providerType]: [] } : prev,
+    );
+    return requestId;
+  };
+
+  const fetchOpenAICompatModels = async () => {
+    const { type: providerType, apiUrl, apiKey } = values;
     const config = OPENAI_COMPAT_PROVIDERS[providerType];
-    if (!config) return;
+    if (!config || !hasModelCredentials) return;
+
+    const requestId = resetOpenAICompatModels(providerType);
+    const isCurrentRequest = () =>
+      openaiCompatRequestSeq.current[providerType] === requestId;
 
     try {
       const baseUrl = apiUrl.replace(/\/+$/, '');
@@ -178,13 +200,13 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
         headers: { Authorization: `Bearer ${apiKey}` },
         ...(config.params && { params: config.params }),
       });
-      if (response.data?.data) {
+      if (isCurrentRequest() && response.data?.data) {
         const models = response.data.data.map((model) => model.id);
         setOpenaiCompatModels((prev) => ({ ...prev, [providerType]: models }));
       }
     } catch (error) {
       console.error(`Failed to fetch ${providerType} models:`, error);
-      if (config.fallbackModels) {
+      if (isCurrentRequest() && config.fallbackModels) {
         setOpenaiCompatModels((prev) => ({
           ...prev,
           [providerType]: config.fallbackModels!,
@@ -193,15 +215,12 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     }
   };
 
-  const handleApiKeyBlur = () => {
-    if (
-      OPENAI_COMPAT_PROVIDERS[values.type] &&
-      values.apiKey &&
-      values.apiUrl
-    ) {
-      fetchOpenAICompatModels(values.type, values.apiUrl, values.apiKey);
+  // 配置不完整时不会发新请求，也要让旧响应失效。补填 Key 仍等失焦再请求。
+  useEffect(() => {
+    if (OPENAI_COMPAT_PROVIDERS[values.type] && !hasModelCredentials) {
+      resetOpenAICompatModels(values.type);
     }
-  };
+  }, [providerId, values.type, hasModelCredentials]);
 
   useEffect(() => {
     const hasModelField = fields.some((f) => f.key === 'modelName');
@@ -209,14 +228,10 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
 
     if (values.type === 'ollama' && values.apiUrl) {
       fetchOllamaModels(values.apiUrl);
-    } else if (
-      OPENAI_COMPAT_PROVIDERS[values.type] &&
-      values.apiKey &&
-      values.apiUrl
-    ) {
-      fetchOpenAICompatModels(values.type, values.apiUrl, values.apiKey);
+    } else {
+      fetchOpenAICompatModels();
     }
-  }, [fields, values.type, values.apiUrl]);
+  }, [fields, providerId, values.type, values.apiUrl]);
 
   const SearchableSelect = ({
     value,
@@ -436,7 +451,9 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
               placeholder={fieldPlaceholder(field.placeholder)}
               className="mr-2 font-mono"
               ref={field.key === 'apiKey' ? apiKeyRef : null}
-              onBlur={field.key === 'apiKey' ? handleApiKeyBlur : undefined}
+              onBlur={
+                field.key === 'apiKey' ? fetchOpenAICompatModels : undefined
+              }
             />
             <Button
               variant="ghost"
@@ -458,7 +475,10 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
         if (field.key === 'modelName') {
           if (values.type === 'ollama' && ollamaModels.length > 0) {
             options = ollamaModels;
-          } else if (openaiCompatModels[values.type]?.length > 0) {
+          } else if (
+            hasModelCredentials &&
+            openaiCompatModels[values.type]?.length > 0
+          ) {
             options = openaiCompatModels[values.type];
           } else {
             options = field.options || [];

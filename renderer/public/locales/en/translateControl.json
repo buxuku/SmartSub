@@ -217,6 +217,7 @@
   "providerError": {
     "missingKeyOrSecret": "Missing API key or secret — check your configuration",
     "not_supported_language": "This language pair is not supported",
+    "model_name_is_required": "Model Name is empty — set it for this translation service",
     "Unknown_translation_provider": "Unknown translation provider",
     "unauthorized": "Authentication failed — check your API key",
     "api_key_not_valid": "Invalid API key — please enter a valid key"

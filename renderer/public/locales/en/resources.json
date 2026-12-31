@@ -16,6 +16,20 @@
     "statusReadFailed": "Engine or model status could not be read. Check configuration and directory permissions, then retry.",
     "statusUnknown": "Status unverified",
     "statusAvailable": "Available",
+    "hardwareRec": {
+      "badge": "Recommended",
+      "overviewTitle": "Recommended for this computer: {{engine}} · {{model}}",
+      "goEngine": "Configure",
+      "reasons": {
+        "nvidiaHighVram": "With sufficient VRAM and RAM, try faster-whisper with CUDA",
+        "nvidiaMidVram": "The driver supports CUDA 12; try faster-whisper for moderate VRAM use",
+        "appleSilicon": "Apple Silicon detected; whisper.cpp supports native CoreML / Metal acceleration",
+        "genericGpu": "Vulkan runtime and built-in addon detected; try built-in whisper.cpp",
+        "cpuOnly": "For a conservative setup, use lightweight local multi-model (CPU) engines"
+      },
+      "sherpaPreferGpuHint": "A high-performance NVIDIA GPU is available; for higher accuracy or larger models, consider faster-whisper.",
+      "localCliTitle": "Recommended CLI flag: --model {{model}}"
+    },
     "status": {
       "ready": "Ready",
       "pending": "Needs setup",
@@ -73,7 +87,7 @@
         "cpuDesc": "Universal, runs on any machine, small download",
         "cudaDesc": "NVIDIA GPU acceleration, bundles CUDA libs (cuBLAS/cuDNN), large download",
         "recommended": "Recommended",
-        "noNvidia": "No NVIDIA GPU detected; GPU acceleration may be unavailable",
+        "noNvidia": "CUDA 12 support is unconfirmed; GPU acceleration may be unavailable",
         "installedLabel": "Current runtime",
         "switchTo": "Switch to {{target}}",
         "parkedReady": "Local copy kept — switch instantly, no re-download"
@@ -92,6 +106,148 @@
       "operationInProgress": "An operation is already in progress. Please wait for it to finish.",
       "checkFailed": "Failed to check for updates. Please try again later.",
       "uninstallConfirm": "Uninstalling removes the engine runtime (~170MB); you'll need to download it again to use faster-whisper. Continue?"
+    },
+    "qwenGpu": {
+      "name": "PyTorch CUDA",
+      "tags": ["Qwen3-ASR", "Canary-Qwen", "FireRedASR2", "Omnilingual"],
+      "desc": "Runs on an isolated PyTorch CUDA runtime with streaming Silero VAD chunking, supporting Alibaba Qwen3-ASR (ForcedAligner word timing + manual Context bias), NVIDIA Canary-Qwen-2.5B (top English PnC), FireRedASR2 (AED/LLM), and Meta Omnilingual ASR (1,600+ languages), with download and local folder import.",
+      "notInstalled": "Not installed",
+      "unsupportedBadge": "Win x64 only",
+      "needsModels": "Models needed",
+      "installing": "Installing runtime…",
+      "installRuntime": "Install GPU Runtime (PyTorch CUDA)",
+      "uninstall": "Uninstall",
+      "uninstallConfirm": "Uninstalling removes the isolated PyTorch CUDA runtime and model inference overlays (downloaded model weights are kept). Continue?",
+      "installedVersion": "Installed v{{version}}",
+      "serialNote": "To avoid VRAM contention, PyTorch CUDA transcription runs serially (concurrency = 1).",
+      "platformUnsupported": {
+        "unsupported_platform": "The first release of the PyTorch CUDA runtime only ships for Windows x64. Installation is disabled on this platform.",
+        "unsupported_arch": "The first release of the PyTorch CUDA runtime only ships for Windows x64. Installation is disabled on this CPU architecture."
+      },
+      "costTitle": "Estimated disk & download size (before first install)",
+      "costRuntime": "Runtime only (Python 3.12 + PyTorch CUDA + inference overlays): ~{{download}} download / ~{{extracted}} extracted.",
+      "costWithDefaultModel": "With default Qwen3-ASR-1.7B + shared ForcedAligner: ~{{download}} download / ~{{extracted}} extracted (plus extra temporary cache space).",
+      "costSharedAligner": "Qwen3-ASR 0.6B and 1.7B share a single ForcedAligner-0.6B directory (saves {{size}}).",
+      "cpuModeCudaWarning": "No compatible NVIDIA CUDA GPU is detected (or CPU device is selected). Installing still downloads the CUDA-enabled PyTorch package ({{download}} download / {{extracted}} extracted) and runs in slower CPU mode.",
+      "advanced": "Advanced settings",
+      "device": "Compute device",
+      "dtype": "Precision",
+      "deviceHint": "Hardware used for inference (CUDA recommended for NVIDIA GPUs)",
+      "dtypeHint": "bfloat16 is recommended on RTX 40/50 GPUs for best stability and speed",
+      "deviceOptions": {
+        "cuda": "CUDA (NVIDIA GPU)",
+        "auto": "Auto",
+        "cpu": "CPU"
+      },
+      "dtypeOptions": {
+        "auto": "Auto (recommended)",
+        "bfloat16": "bfloat16 (recommended)",
+        "float16": "float16",
+        "float32": "float32 (highest precision / 2x VRAM)"
+      },
+      "runtimeStages": {
+        "idle": "Idle",
+        "preparing": "Preparing isolated Python 3.12 runtime…",
+        "installing_torch": "Installing PyTorch CUDA (cu128)…",
+        "installing_qwen": "Installing inference stack & Transformers 5 overlay…",
+        "verifying": "Verifying CUDA acceleration and sidecar ping…",
+        "completed": "Completed",
+        "error": "Installation failed"
+      },
+      "modelsTitle": "Models",
+      "modelInstall": "Download",
+      "downloadBtn": "Download",
+      "modelDelete": "Delete",
+      "downloading": "Downloading…",
+      "installingRuntimeForModel": "Preparing PyTorch CUDA runtime & model dependencies…",
+      "downloadSource": "Download source",
+      "modelSources": {
+        "hf-mirror": "HF-Mirror (CN)",
+        "huggingface": "Hugging Face (Official)",
+        "modelscope": "ModelScope"
+      },
+      "modelSourceHint": {
+        "hf-mirror": "Fast mirror in China with resumable file download (recommended)",
+        "huggingface": "Official Hugging Face Hub",
+        "modelscope": "Alibaba ModelScope CDN"
+      },
+      "families": {
+        "qwen3": {
+          "title": "Qwen3-ASR Family",
+          "desc": "Alibaba 30+ major languages & 22 Chinese dialects with shared ForcedAligner word timestamps and optional manual Context bias (smallest to largest)"
+        },
+        "canary": {
+          "title": "NVIDIA Canary-Qwen Family",
+          "desc": "NVIDIA NeMo FastConformer + Qwen3-1.7B SALM for SOTA English transcription with native punctuation and capitalization (pure PyTorch inference)"
+        },
+        "firered2": {
+          "title": "FireRedASR2 Family",
+          "desc": "FireRedTeam flagship Chinese/English recognizer with fast AED word timestamps and 7B LLM beam decoding (smallest to largest)"
+        },
+        "omniasr": {
+          "title": "Meta Omnilingual ASR Family",
+          "desc": "Meta open-weight models for 1,600+ languages in native Transformers format, with fast CTC and punctuated LLM variants (smallest to largest)"
+        }
+      },
+      "badges": {
+        "lightweight": "Fast",
+        "forcedAligner": "Word-level align",
+        "englishOnly": "English · PnC",
+        "aed": "AED · Fast",
+        "wordTimestamps": "Word timestamps",
+        "ctc": "CTC · No punct",
+        "llm": "LLM · Punctuated",
+        "multilingual1600": "1600+ langs",
+        "punctuated": "1600+ langs · Punct",
+        "vram16g": "16GB+ VRAM",
+        "vram24g": "24GB+ VRAM",
+        "vram32g": "32GB+ VRAM"
+      },
+      "catalogModels": {
+        "qwen3-asr-0.6b-aligned": {
+          "desc": "Lightweight 0.6B ASR model paired with the shared ForcedAligner-0.6B for fast throughput and word-level timing."
+        },
+        "qwen3-asr-1.7b-aligned": {
+          "desc": "Flagship 1.7B ASR model paired with the shared ForcedAligner-0.6B supporting 30+ languages, 22 Chinese dialects, optional manual Context biasing, and word-level timestamps."
+        },
+        "canary-qwen-2.5b": {
+          "desc": "NVIDIA Canary-Qwen-2.5B (nvidia/canary-qwen-2.5b): top English 2.5B speech-LLM hybrid with built-in punctuation and casing, running smoothly in 8 GB+ VRAM."
+        },
+        "fireredasr2-aed": {
+          "desc": "FireRedASR2-AED (1.1B): high-accuracy, fast Mandarin/English encoder-decoder model with native word-level timestamps; runs comfortably in 8 GB VRAM."
+        },
+        "fireredasr2-llm": {
+          "desc": "FireRedASR2-LLM (Conformer + Qwen2-7B): flagship Chinese/English speech-LLM with full punctuation and strong error robustness; 24 GB+ VRAM recommended."
+        },
+        "omniasr-ctc-300m-v2": {
+          "desc": "Meta 300M lightweight CTC model (hf-audio/omniasr-ctc-300m-v2): fast non-autoregressive decoding across 1,600+ languages with lowercase unpunctuated output."
+        },
+        "omniasr-ctc-1b-v2": {
+          "desc": "Meta 1B balanced CTC model (hf-audio/omniasr-ctc-1b-v2): higher accuracy than 300M while staying fast across 1,600+ languages (pair with AI refine for punctuation)."
+        },
+        "omniasr-llm-300m-v2": {
+          "desc": "Meta 300M + Llama decoder model (hf-audio/omniasr-llm-300m-v2): generates natural casing and punctuation with optional language hinting across 1,600+ languages."
+        },
+        "omniasr-llm-1b-v2": {
+          "desc": "Recommended balanced 1B LLM variant (hf-audio/omniasr-llm-1b-v2): delivers punctuated output and broad 1,600+ language coverage well within 16 GB VRAM."
+        },
+        "omniasr-ctc-3b-v2": {
+          "desc": "Meta 3B high-capacity CTC model (hf-audio/omniasr-ctc-3b-v2): strong acoustic recognition for low-resource languages; 16 GB+ VRAM recommended."
+        },
+        "omniasr-llm-3b-v2": {
+          "desc": "Meta 3B LLM model (hf-audio/omniasr-llm-3b-v2): strong cross-accent generalization and full punctuation across 1,600+ languages; 16 GB+ VRAM recommended."
+        },
+        "omniasr-ctc-7b-v2": {
+          "desc": "Meta 7B flagship CTC encoder (hf-audio/omniasr-ctc-7b-v2): maximum acoustic capacity for 1,600+ languages; 24 GB+ VRAM recommended."
+        },
+        "omniasr-llm-7b-v2": {
+          "desc": "Meta 7B flagship LLM model (hf-audio/omniasr-llm-7b-v2): Meta's strongest open multilingual recognizer with full punctuation; 32 GB+ VRAM recommended."
+        }
+      },
+      "bundleModel": {
+        "name": "Qwen3-ASR-1.7B + ForcedAligner-0.6B (~6.1 GB)",
+        "desc": "Includes both Qwen3-ASR-1.7B and the shared Qwen3-ForcedAligner-0.6B for 30+ languages and word-level timestamps."
+      }
     },
     "sherpa": {
       "name": "Local multi-model engine",
@@ -453,7 +609,7 @@
     "localModels": "Local dubbing models",
     "cloudProviders": "Cloud dubbing providers",
     "modelsIntro": "Local TTS models (sherpa-onnx): fully offline dubbing, free per-line synthesis and re-synthesis.",
-    "providersIntro": "Cloud dubbing providers: OpenAI-compatible endpoints cover OpenAI / SiliconFlow etc.; Edge TTS is a free trial channel (reverse-engineered API, no availability guarantee). Testing synthesizes a real \"Hello\" (negligible cost).",
+    "providersIntro": "Use a provider that supports /audio/speech, such as SiliconFlow, or another dubbing service. Edge TTS is an unofficial trial service. Testing synthesizes a short sample and may incur charges.",
     "openModelsFolder": "Open models folder",
     "voiceCount": "{{count}} voices",
     "installed": "Installed",
@@ -475,11 +631,12 @@
     "clonePool": "Voices come from \"My Voices\"",
     "goCreateVoice": "Create a cloned voice"
   },
-  "ttsApiUrlTips": "Base URL of the OpenAI-compatible TTS endpoint, e.g. https://api.openai.com/v1",
+  "ttsApiUrlTips": "Base URL of the OpenAI-compatible TTS service. Use the API key issued for this endpoint.",
   "ttsApiKeyTips": "API key for this endpoint",
   "phTtsApiKey": "sk-...",
   "ttsModel": "Model",
-  "ttsModelTips": "Synthesis model, e.g. tts-1 / tts-1-hd / gpt-4o-mini-tts (speed param unreliable on gpt-4o-mini-tts)",
+  "ttsModelTips": "Enter a model that this provider supports on /audio/speech. No model is selected automatically.",
+  "ttsOpenAiSpeechTips": "OpenAI is retiring its /audio/speech models on January 6, 2027. Realtime models do not work here. Choose another dubbing service or add a compatible provider with its own URL, key and model.",
   "ttsVoices": "Voice candidates",
   "ttsVoicesTips": "Comma-separated voice list; the dubbing workbench voice dropdown reads from here",
   "ttsVoicesEdgeTips": "Microsoft Neural voice names (e.g. zh-CN-XiaoxiaoNeural), comma separated; see Microsoft Speech docs for the full list",
@@ -489,9 +646,9 @@
   "ttsAzureKeyTips": "Key from Azure portal ▸ Speech resource ▸ Keys and Endpoint; billed per character including SSML markup (slightly above the shown text count)",
   "ttsAzureEndpointTips": "Optional, best left empty (derived from Region as https://{region}.tts.speech.microsoft.com). Note: the portal \"Endpoint\" (*.api.cognitive.*) is not the TTS endpoint — it will be rewritten automatically; for sovereign clouds use https://{region}.tts.speech.azure.cn",
   "ttsVoicesAzureTips": "Microsoft Neural voice names (e.g. zh-CN-XiaoxiaoNeural), same naming as Edge; see the Azure voice gallery for the full list",
-  "ttsElevenKeyTips": "xi-api-key from ElevenLabs dashboard ▸ API Keys; free tier 10K chars/month, Chinese bills ~3 chars per character; direct access requires a network proxy in some regions",
+  "ttsElevenKeyTips": "xi-api-key from ElevenLabs → API Keys. Enable Text to Speech for synthesis and Voices (read) to fetch voices.",
   "ttsElevenModelTips": "Model id, e.g. eleven_multilingual_v2 (multilingual, recommended) / eleven_flash_v2_5 (low latency, cheaper)",
-  "ttsVoicesElevenTips": "Comma-separated voice_id list, prefilled with free-tier premade voices (Sarah / George / Adam / Daniel / Charlotte); copy ids of your own/cloned voices from dashboard ▸ Voices. Note: community voices added from the Voice Library return 402 over the API on free plans",
+  "ttsVoicesElevenTips": "Fetch voices and pick one from this account, or paste a voice_id from My Voices. Free plans cannot use Voice Library voices via the API. Test connection synthesizes with the first ID.",
   "ttsElevenApiUrlTips": "Optional: API base URL, leave empty for the official endpoint https://api.elevenlabs.io/v1",
   "ttsVolcResource": "Resource ID",
   "ttsVolcAppId": "Clone APP ID (optional)",
@@ -549,8 +706,12 @@
     "searchOption": "Type to filter…",
     "noOptionMatch": "No match",
     "fetchVoices": "Fetch voices",
-    "fetchVoicesDone": "Fetched {{count}} voice(s) — list replaced with your account's voices, names mapped automatically",
+    "fetchVoicesDone": "Checked {{count}} account voice(s). Saved voices are unchanged.",
     "fetchVoicesLabeled": "Fetched name mappings for {{count}} voice(s) — your list is unchanged, tags now show names; keep adding/removing voices manually",
-    "fetchVoicesFailed": "Failed to fetch voices:"
+    "fetchVoicesFailed": "Failed to fetch voices:",
+    "elevenChoose": "Add a voice from this account",
+    "elevenLegacy": "Old ElevenLabs defaults ({{voices}}) may stop working as of December 31, 2026. In Dubbing services, fetch voices or add a current voice ID. Remove unavailable IDs and reselect the voice in affected projects.",
+    "elevenMissing": "Not listed for this account: {{voices}}. These IDs are still saved. Check access, or remove them and reselect a voice in affected projects.",
+    "elevenEmpty": "No new voices found. Check the account and Voices (read) permission, or paste a voice_id from My Voices."
   }
 }

@@ -54,7 +54,7 @@ import {
 import {
   TTS_ELEVENLABS,
   TTS_VOLCENGINE,
-  isTtsProviderConfigured,
+  isTtsCloneProviderConfigured,
 } from '../../types/ttsProvider';
 
 interface VoiceCloneResponse<T = unknown> {
@@ -121,7 +121,7 @@ function requireElevenCloneProvider(providerId: string | undefined) {
   if (!provider || provider.type !== TTS_ELEVENLABS) {
     throw new Error('请先在「配音服务」页配置 ElevenLabs 实例');
   }
-  if (!isTtsProviderConfigured(provider)) {
+  if (!isTtsCloneProviderConfigured(provider)) {
     throw new Error('ElevenLabs 实例未配置完整，请先补齐 API Key');
   }
   return provider;

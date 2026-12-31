@@ -125,6 +125,40 @@ function withAiPerformanceDefaults(provider: any, template: any): any {
   };
 }
 
+/** 预设使用类型名作为实例 ID；CLI/MCP 创建的其他类型实例可能已占用该 ID。 */
+function getMissingBuiltinProviders(
+  providers: Provider[],
+  ids?: string[],
+): Provider[] {
+  const existingTypes = new Set(providers.map((provider) => provider.type));
+  const existingIds = new Set(providers.map((provider) => provider.id));
+  return PROVIDER_TYPES.filter(
+    (type) =>
+      type.isBuiltin &&
+      (!ids || ids.includes(type.id)) &&
+      !existingTypes.has(type.id) &&
+      !existingIds.has(type.id),
+  ).map((type) => ({
+    id: type.id,
+    name: type.name,
+    type: type.id,
+    isAi: type.isAi || false,
+    ...Object.fromEntries(
+      type.fields
+        .filter((field) => field.defaultValue !== undefined)
+        .map((field) => [field.key, field.defaultValue]),
+    ),
+  }));
+}
+
+/** 增量升级只在已有实例之后补入指定预设。 */
+export function addMissingBuiltinProviders(
+  providers: Provider[],
+  ids?: string[],
+): Provider[] {
+  return [...providers, ...getMissingBuiltinProviders(providers, ids)];
+}
+
 /** 将旧服务配置升级为按 `type` 识别的独立实例，并保留同类型重复实例。 */
 export function migrateProviders(oldProviders: any[]): Provider[] {
   const knownBuiltinTypeIds = new Set(
@@ -213,26 +247,10 @@ export function migrateProviders(oldProviders: any[]): Provider[] {
       enableThinking: provider.enableThinking === true,
     }));
 
-  const existingTypes = new Set(
-    builtinProviders.map((provider) => provider.type),
-  );
-  const missingProviders = PROVIDER_TYPES.filter(
-    (type) => type.isBuiltin && !existingTypes.has(type.id),
-  ).map((type) => ({
-    id: type.id,
-    name: type.name,
-    type: type.id,
-    isAi: type.isAi || false,
-    ...Object.fromEntries(
-      type.fields
-        .filter((field) => field.defaultValue !== undefined)
-        .map((field) => [field.key, field.defaultValue]),
-    ),
-  }));
-
+  // 自定义实例虽排在新增预设后面，判重时也必须包含它们。
   return normalizeFallbackProviderIds([
     ...builtinProviders,
-    ...missingProviders,
+    ...getMissingBuiltinProviders(normalized),
     ...customProviders,
   ] as Provider[]);
 }

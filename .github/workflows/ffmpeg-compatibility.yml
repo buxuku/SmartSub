@@ -2,40 +2,10 @@ name: FFmpeg compatibility
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main, fix/ffmpeg-compatibility]
-    paths:
-      - 'main/helpers/**'
-      - 'types/**'
-      - 'scripts/compose/**'
-      - 'scripts/toolbox/**'
-      - 'scripts/test-audio-stream-selection.cjs'
-      - 'scripts/test-compose-canvas.ts'
-      - 'scripts/test-proofread-waveform.ts'
-      - 'scripts/test-audio-cache.cjs'
-      - 'scripts/voice-clone/**'
-      - 'package*.json'
-      - '.github/workflows/ffmpeg-compatibility.yml'
-  pull_request:
-    paths:
-      - 'main/helpers/**'
-      - 'types/**'
-      - 'scripts/compose/**'
-      - 'scripts/toolbox/**'
-      - 'scripts/test-audio-stream-selection.cjs'
-      - 'scripts/test-compose-canvas.ts'
-      - 'scripts/test-proofread-waveform.ts'
-      - 'scripts/test-audio-cache.cjs'
-      - 'scripts/voice-clone/**'
-      - 'package*.json'
-      - '.github/workflows/ffmpeg-compatibility.yml'
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ffmpeg-compatibility-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   compatibility:
