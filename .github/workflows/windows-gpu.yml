@@ -6,35 +6,11 @@ name: Windows GPU probe
 # ci.yml 只在 ubuntu 上跑，覆盖不到只会在 Windows 上出现的问题（启动即弹 “write EPIPE”）。
 # 只在相关文件变化时触发，不拖慢其他 PR。不使用任何 secrets，不发布任何产物。
 on:
-  pull_request:
-    paths:
-      - 'main/helpers/gpuEnumeration.ts'
-      - 'main/helpers/runCommand.ts'
-      - 'main/helpers/singleFlightCache.ts'
-      - 'main/helpers/cudaUtils.ts'
-      - 'main/helpers/pythonRuntime/manager.ts'
-      - 'scripts/gpu/**'
-      - 'scripts/test-python-engine-stdin.ts'
-      - '.github/workflows/windows-gpu.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'main/helpers/gpuEnumeration.ts'
-      - 'main/helpers/runCommand.ts'
-      - 'main/helpers/singleFlightCache.ts'
-      - 'main/helpers/cudaUtils.ts'
-      - 'main/helpers/pythonRuntime/manager.ts'
-      - 'scripts/gpu/**'
-      - 'scripts/test-python-engine-stdin.ts'
-      - '.github/workflows/windows-gpu.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: windows-gpu-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   windows:

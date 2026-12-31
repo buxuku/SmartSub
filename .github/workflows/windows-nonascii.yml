@@ -14,57 +14,18 @@ name: Windows non-ASCII paths
 # 这一类失败；脚本会打印实际的 ACP。
 # 只在相关文件变化时触发，不拖慢其他 PR。不使用任何 secrets，不发布任何产物。
 on:
-  pull_request:
-    paths:
-      - 'main/helpers/sherpaOnnx/**'
-      - 'main/helpers/engines/whisperAudioInput.ts'
-      - 'main/helpers/engines/builtinEngine.ts'
-      - 'main/helpers/addonLoader.ts'
-      - 'main/helpers/audioProcessor.ts'
-      - 'main/helpers/crash/utilityHost.ts'
-      - 'extraResources/sherpa/worker/**'
-      - 'extraResources/sherpa/vad/**'
-      - 'extraResources/sherpa/denoise/**'
-      - 'extraResources/sherpa/vendor/**'
-      - 'scripts/windows-nonascii/**'
-      - 'scripts/fetch-sherpa-native.mjs'
-      - 'scripts/fetch-whisper-addon.mjs'
-      - 'scripts/test-engine-units.ts'
-      - 'scripts/test-wav-io.cjs'
-      - 'scripts/test-sherpa-worker.cjs'
-      - 'scripts/test-sherpa-runtime-failures.cjs'
-      - '.github/workflows/windows-nonascii.yml'
-  push:
-    branches:
-      - main
-      - 'fix/windows-nonascii-*'
-    paths:
-      - 'main/helpers/sherpaOnnx/**'
-      - 'main/helpers/engines/whisperAudioInput.ts'
-      - 'main/helpers/engines/builtinEngine.ts'
-      - 'main/helpers/addonLoader.ts'
-      - 'main/helpers/audioProcessor.ts'
-      - 'main/helpers/crash/utilityHost.ts'
-      - 'extraResources/sherpa/worker/**'
-      - 'extraResources/sherpa/vad/**'
-      - 'extraResources/sherpa/denoise/**'
-      - 'extraResources/sherpa/vendor/**'
-      - 'scripts/windows-nonascii/**'
-      - 'scripts/fetch-sherpa-native.mjs'
-      - 'scripts/fetch-whisper-addon.mjs'
-      - 'scripts/test-engine-units.ts'
-      - 'scripts/test-wav-io.cjs'
-      - 'scripts/test-sherpa-worker.cjs'
-      - 'scripts/test-sherpa-runtime-failures.cjs'
-      - '.github/workflows/windows-nonascii.yml'
   workflow_dispatch:
+  workflow_call:
+  # The legacy support branch still has an open issue (#573).
+  push:
+    branches: ['fix/windows-nonascii-*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-nonascii-${{ github.ref }}
-  cancel-in-progress: true
+  group: windows-nonascii-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   unit:

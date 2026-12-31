@@ -1,15 +1,12 @@
 name: MCP and CLI integration
 on:
-  pull_request:
-    paths:
-      - 'automation/**'
-      - 'main/**'
-      - 'types/**'
-      - 'scripts/*automation*'
-      - 'package*.json'
-      - 'yarn.lock'
-      - '.github/workflows/automation.yml'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      linux_only:
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -24,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022, ubuntu-22.04]
+        os: ${{ fromJSON(inputs.linux_only && '["ubuntu-22.04"]' || '["macos-15","windows-2022","ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
