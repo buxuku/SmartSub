@@ -65,6 +65,40 @@ class FireRedTests(unittest.TestCase):
                 patch.object(firered, '_iter_speech_segments', return_value=chunks):
             return firered.transcribe(params, lambda k, v: self.events.append((k, v)), lambda: False)
 
+    def test_short_fallback_tail_keeps_audio_and_real_timestamps(self):
+        chunk_size = 25 * 16000
+        for full, tail in [(1, 0), (1, 160), (1, 399), (1, 400), (2, 160), (0, 160)]:
+            for vad in (False, True):  # disabled or model file missing
+                with self.subTest(full=full, tail=tail, vad=vad):
+                    audio = np.full(full * chunk_size + tail, 0.25, dtype=np.float32)
+                    batches = []
+
+                    def decode(ids, waves):
+                        # Like ASRFeatExtractor, drop inputs with no 25 ms fbank frame.
+                        batches.append([wav for _, wav in waves])
+                        return [{'uttid': uid, 'text': uid, 'timestamp': [[uid, 0, 30]]}
+                                for uid, (_, wav) in zip(ids, waves) if len(wav) >= 400]
+
+                    model = Mock()
+                    model.transcribe.side_effect = decode
+                    params = {'audio_file': __file__, 'model_dir': os.path.dirname(__file__),
+                              'batch_size': 2, 'vad': vad, 'vad_model': __file__ + '.missing'}
+                    blocks = (audio[i:i + chunk_size] for i in range(0, len(audio), chunk_size))
+                    with (patch.object(firered, '_get_firered2_model', return_value=(model, 'float32')),
+                          patch('qwen_gpu_engine._iter_audio_chunks_16k', return_value=(len(audio), blocks))):
+                        output = firered.transcribe(params, lambda *_: None, lambda: False)
+
+                    self.assertEqual(len(batches), 1)
+                    waves = batches[0]
+                    self.assertEqual(len(waves), max(1, full + int(tail >= 400)))
+                    samples = np.concatenate(waves)
+                    self.assertTrue(np.all(samples[:len(audio)] == 8192))
+                    self.assertTrue(np.all(samples[len(audio):] == 0))
+                    segments = output['segments']
+                    self.assertEqual(len(segments), len(waves))
+                    self.assertEqual(segments[-1]['end'], round(len(audio) / 16000, 3))
+                    self.assertEqual(segments[-1]['words'][0]['end'], segments[-1]['end'])
+
     def test_reordered_results_keep_speech_and_timestamp_on_own_chunk(self):
         out = self.run_batch([[
             {'uttid': 'seg_3', 'text': 'last', 'timestamp': [['last', 0.1, 0.7]]},

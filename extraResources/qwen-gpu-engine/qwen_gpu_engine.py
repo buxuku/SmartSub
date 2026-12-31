@@ -271,6 +271,7 @@ def _iter_speech_segments(
     max_speech_s: float,
     speech_pad_ms: int,
     is_cancelled: Callable[[], bool],
+    min_tail_samples: int = 0,
 ):
     """按流式 Silero VAD 实时产出 (start_sec, end_sec, wav_16k, progress_ratio) 片段。"""
     total_16k, chunk_gen = _iter_audio_chunks_16k(audio_file)
@@ -284,7 +285,8 @@ def _iter_speech_segments(
             if is_cancelled():
                 return
             buf = np.concatenate([buf, blk]) if len(buf) else blk
-            while len(buf) >= max_samples:
+            # 可选前瞻：尾段过短时随上一段一起交付，即使它正好处于批次边界。
+            while len(buf) >= max_samples + min_tail_samples:
                 seg = buf[:max_samples]
                 buf = buf[max_samples:]
                 start_s = cursor / float(SAMPLE_RATE)

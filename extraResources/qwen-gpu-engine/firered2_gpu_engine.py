@@ -18,6 +18,7 @@ from qwen_gpu_engine import EngineError, SAMPLE_RATE, _iter_speech_segments
 
 log = logging.getLogger("qwen-gpu.firered2")
 
+_FBANK_FRAME_SAMPLES = SAMPLE_RATE * 25 // 1000  # ASRFeatExtractor 25 ms 窗
 _MODEL_LOCK = threading.Lock()
 _MODEL_CACHE: Dict[str, Any] = {
     "key": None,
@@ -186,6 +187,7 @@ def transcribe(params: Dict[str, Any], emit_event, is_cancelled) -> Optional[Dic
         max_speech_s=float(params.get("vad_max_speech_duration_s", 0)),
         speech_pad_ms=int(params.get("vad_speech_pad_ms", 200)),
         is_cancelled=is_cancelled,
+        min_tail_samples=_FBANK_FRAME_SAMPLES,
     )
 
     all_segments: List[Dict[str, Any]] = []
@@ -203,6 +205,9 @@ def transcribe(params: Dict[str, Any], emit_event, is_cancelled) -> Optional[Dic
             uttids.append(f"seg_{seg_seq}")
             # FireRedASR2 ASRFeatExtractor 接收 int16 波形
             wav_i16 = np.clip(wav * 32768.0, -32768, 32767).astype(np.int16)
+            # 整个文件不足一帧时仅补模型输入，字幕及词时间戳仍按原始 end_s 截断。
+            if len(wav_i16) < _FBANK_FRAME_SAMPLES:
+                wav_i16 = np.pad(wav_i16, (0, _FBANK_FRAME_SAMPLES - len(wav_i16)))
             wav_tuples.append((SAMPLE_RATE, wav_i16))
 
         # 若显式指定 float16，补丁对齐 feat 精度后再还原（防止 FireRedAsr2.transcribe 强转 bfloat16）
