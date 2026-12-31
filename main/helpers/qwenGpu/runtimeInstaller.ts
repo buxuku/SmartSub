@@ -34,10 +34,17 @@ import {
   probeRuntimeSidecarPing,
   runAtomicRuntimeInstall,
 } from './atomicInstall';
+import { downloadFileResumable } from './resumableDownload';
+import { withPythonSidecarSlot } from './sidecar';
 import {
-  computeFileSha256,
-  downloadFileResumable,
-} from './resumableDownload';
+  FIRERED2_ARCHIVE_SHA256,
+  FIRERED2_COMMIT,
+  FIRERED2_OVERLAY_SHA256,
+  FIRERED2_RECEIPT,
+  downloadFireRedArchive,
+  fireRedRequirements,
+  isVerifiedFireRedOverlay,
+} from './fireRed2Integrity';
 
 const PBS_PYTHON_URL =
   'https://github.com/indygreg/python-build-standalone/releases/download/20250317/cpython-3.12.9+20250317-x86_64-pc-windows-msvc-install_only.tar.gz';
@@ -73,19 +80,9 @@ const HF5_OVERLAY_DEPS = [
   'idna>=3.18',
 ] as const;
 
-const FIRERED2_COMMIT = '4e7d9aaf4482a47cec1724807026b9b151926eb5';
 const FIRERED2_ARCHIVE_URLS = [
   `https://github.com/FireRedTeam/FireRedASR2S/archive/${FIRERED2_COMMIT}.zip`,
   `https://gh-proxy.org/https://github.com/FireRedTeam/FireRedASR2S/archive/${FIRERED2_COMMIT}.zip`,
-] as const;
-const FIRERED2_OVERLAY_DEPS = [
-  'kaldi-native-fbank',
-  'kaldiio',
-  'sentencepiece',
-  'peft>=0.13.2',
-  'cn2an',
-  'textgrid',
-  'typing_extensions',
 ] as const;
 
 const PYTHON_SKELETON_DIRS = ['DLLs', 'Lib', 'libs', 'Scripts', 'tcl'];
@@ -687,7 +684,9 @@ export class QwenGpuRuntimeInstaller {
     }
   }
 
-  async ensureFireRed2Overlay(): Promise<{ success: boolean; error?: string }> {
+  async ensureFireRed2Overlay(options?: {
+    sidecarSlotHeld: boolean;
+  }): Promise<{ success: boolean; error?: string }> {
     const runtimeDir = getEngineDir(QWEN_GPU_ENGINE_ID);
     const sitePackages = path.join(runtimeDir, 'site-packages');
     const pythonExe = getRuntimePythonPath(runtimeDir);
@@ -716,6 +715,18 @@ export class QwenGpuRuntimeInstaller {
       this.emitProgress({
         status: 'installing_qwen',
         progress: 50,
+        message: `Downloading pinned FireRedASR2S (${FIRERED2_COMMIT.slice(0, 8)})`,
+      });
+      await downloadFireRedArchive(
+        FIRERED2_ARCHIVE_URLS,
+        zipTmp,
+        controller.signal,
+      );
+      const requirements = path.join(stagingDir, 'requirements.txt');
+      fs.writeFileSync(requirements, fireRedRequirements(zipTmp));
+      this.emitProgress({
+        status: 'installing_qwen',
+        progress: 60,
         message: 'Installing FireRedASR2 runtime dependencies',
       });
       await this.runPythonCommand(
@@ -728,7 +739,9 @@ export class QwenGpuRuntimeInstaller {
           '--no-deps',
           '--target',
           stagingDir,
-          ...FIRERED2_OVERLAY_DEPS,
+          '--require-hashes',
+          '-r',
+          requirements,
         ],
         runtimeDir,
         sitePackages,
@@ -742,57 +755,7 @@ export class QwenGpuRuntimeInstaller {
         controller.signal,
       );
 
-      this.emitProgress({
-        status: 'installing_qwen',
-        progress: 80,
-        message: `Downloading pinned FireRedASR2S (${FIRERED2_COMMIT.slice(0, 8)})`,
-      });
-      let downloadedZip = false;
-      let lastErr: unknown;
-      for (const pkgUrl of FIRERED2_ARCHIVE_URLS) {
-        try {
-          await downloadFileResumable({
-            url: pkgUrl,
-            destPath: zipTmp,
-            signal: controller.signal,
-          });
-          downloadedZip = true;
-          break;
-        } catch (err) {
-          lastErr = err;
-          if (controller.signal.aborted) throw err;
-        }
-      }
-      if (!downloadedZip) {
-        throw lastErr instanceof Error
-          ? lastErr
-          : new Error('Failed to download FireRedASR2S archive');
-      }
-      const archiveSha256 = await computeFileSha256(zipTmp);
-
-      await this.runPythonCommand(
-        pythonExe,
-        [
-          '-m',
-          'pip',
-          'install',
-          '--no-warn-script-location',
-          '--no-deps',
-          '--target',
-          stagingDir,
-          zipTmp,
-        ],
-        runtimeDir,
-        sitePackages,
-        (line) => {
-          this.emitProgress({
-            status: 'installing_qwen',
-            progress: 90,
-            message: line.slice(0, 120),
-          });
-        },
-        controller.signal,
-      );
+      fs.unlinkSync(requirements);
 
       await this.runPythonCommand(
         pythonExe,
@@ -806,10 +769,24 @@ export class QwenGpuRuntimeInstaller {
         controller.signal,
       );
 
-      await this.stopActiveGpuSidecar();
-      commitDirectorySwap(stagingDir, fr2Dir, backupDir);
+      fs.writeFileSync(
+        path.join(stagingDir, FIRERED2_RECEIPT),
+        FIRERED2_OVERLAY_SHA256,
+      );
+      if (!isVerifiedFireRedOverlay(stagingDir)) {
+        throw new Error('Incomplete FireRedASR2 overlay');
+      }
+      // 下载器在准备旧版升级时也会调用此处；转写器已持槽，不可重复获取。
+      const commit = async () => {
+        controller.signal.throwIfAborted();
+        await this.stopActiveGpuSidecar();
+        controller.signal.throwIfAborted();
+        commitDirectorySwap(stagingDir, fr2Dir, backupDir);
+      };
+      if (options?.sidecarSlotHeld) await commit();
+      else await withPythonSidecarSlot(commit, controller.signal);
       logMessage(
-        `FireRedASR2 overlay installed (commit=${FIRERED2_COMMIT}, sha256=${archiveSha256})`,
+        `FireRedASR2 overlay installed (commit=${FIRERED2_COMMIT}, sha256=${FIRERED2_ARCHIVE_SHA256})`,
         'info',
       );
       this.emitProgress({
@@ -823,15 +800,16 @@ export class QwenGpuRuntimeInstaller {
       this.emitProgress({ status: 'error', progress: 0, error: message });
       return { success: false, error: message };
     } finally {
-      if (fs.existsSync(zipTmp)) {
-        fs.rmSync(zipTmp, { force: true });
-      }
-      if (fs.existsSync(stagingDir)) {
-        fs.rmSync(stagingDir, { recursive: true, force: true });
-      }
       this.busy = false;
       this.abortController = null;
       this.activeChild = null;
+      for (const dir of [zipTmp, stagingDir]) {
+        try {
+          fs.rmSync(dir, { recursive: dir === stagingDir, force: true });
+        } catch (err) {
+          logMessage('FireRedASR2 cleanup failed: ' + err, 'warning');
+        }
+      }
     }
   }
 

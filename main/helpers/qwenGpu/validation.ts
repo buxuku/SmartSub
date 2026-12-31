@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { fireRedManifest, isVerifiedFireRedOverlay } from './fireRed2Integrity';
 import type { PyEngineId } from '../../../types/engine';
 import {
   findGpuModelSpec,
@@ -116,15 +117,9 @@ export function isQwenGpuRuntimeDirReady(
       }
     }
     if (engineId === FIRERED2_GPU_ENGINE_ID) {
-      const fr2Dir = path.join(runtimeDir, 'site-packages-firered2');
-      if (
-        !fs.existsSync(
-          path.join(fr2Dir, 'fireredasr2s', 'fireredasr2', 'asr.py'),
-        ) ||
-        !fs.existsSync(path.join(fr2Dir, 'kaldi_native_fbank'))
-      ) {
-        return false;
-      }
+      return isVerifiedFireRedOverlay(
+        path.join(runtimeDir, 'site-packages-firered2'),
+      );
     }
     return true;
   } catch {
@@ -205,92 +200,84 @@ export function getSharedAlignerDirForRoot(modelsRoot: string): string {
   return path.join(path.resolve(modelsRoot), QWEN_GPU_ALIGNER_DIR_NAME);
 }
 
-/** 校验 HuggingFace 模型目录已完整落盘（存在 config.json、非空分片权重、无未完成 .tmp）。 */
+/** Qwen ASR 与共享对齐模型使用同一 HF 布局判据。 */
 export function hasCompleteHfWeights(dir: string): boolean {
+  return getMissingHfWeightFiles(dir).length === 0;
+}
+
+function checkShardIndex(
+  dir: string,
+  index: string,
+  expectedCount?: number,
+): string[] {
   try {
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return false;
-    const entries = fs.readdirSync(dir);
-    if (!entries.includes('config.json')) return false;
-    if (entries.some((name) => name.endsWith('.tmp'))) return false;
-
-    const indexPath = path.join(dir, 'model.safetensors.index.json');
-    if (fs.existsSync(indexPath)) {
-      const indexJson = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-      const weightMap = indexJson?.weight_map;
-      if (!weightMap || typeof weightMap !== 'object') return false;
-      const shards = new Set(Object.values(weightMap) as string[]);
-      if (shards.size === 0) return false;
-      for (const shard of shards) {
-        const shardPath = resolveSafeRepoFileDest(dir, shard);
-        if (!fs.existsSync(shardPath) || fs.statSync(shardPath).size <= 0) {
-          return false;
-        }
-      }
-      return true;
+    const { weight_map: map } = JSON.parse(
+      fs.readFileSync(path.join(dir, index), 'utf8'),
+    );
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return [index];
+    const names = new Set(Object.values(map));
+    if (
+      !names.size ||
+      (expectedCount !== undefined && names.size !== expectedCount)
+    ) {
+      return [index];
     }
-
-    return entries.some((name) => {
-      if (!name.endsWith('.safetensors') && !name.endsWith('.bin')) return false;
-      const st = fs.statSync(path.join(dir, name));
-      return st.isFile() && st.size > 1024;
-    });
+    const missing: string[] = [];
+    const total = String(names.size).padStart(5, '0');
+    for (let i = 1; i <= names.size; i++) {
+      const number = String(i).padStart(5, '0');
+      const name = index.startsWith('model.')
+        ? 'model-' + number + '-of-' + total + '.safetensors'
+        : 'pytorch_model-' + number + '-of-' + total + '.bin';
+      // 编号和声明的分片总数必须完整匹配；不直接加载索引里任意指定的路径。
+      if (!names.has(name)) return [index];
+      if (!isFileLargerThan(path.join(dir, name), 1024)) missing.push(name);
+    }
+    return missing;
   } catch {
-    return false;
+    return [index];
   }
 }
 
-export function getMissingHfWeightFiles(dir: string): string[] {
-  const missing: string[] = [];
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+export function getMissingHfWeightFiles(
+  dir: string,
+  family: 'qwen3' | 'omniasr' | 'canary' = 'qwen3',
+): string[] {
+  try {
+    const entries = fs.readdirSync(dir);
+    const missing = entries.filter((name) => name.endsWith('.tmp'));
+    const requireFile = (name: string, min = 0) => {
+      if (!isFileLargerThan(path.join(dir, name), min)) missing.push(name);
+    };
+    requireFile('config.json');
+    if (family === 'canary') {
+      // 自定义加载器只读取这个固定文件名。
+      requireFile('model.safetensors', 1024);
+      return missing;
+    }
+    requireFile('tokenizer_config.json');
+    if (family === 'omniasr') {
+      requireFile('processor_config.json');
+      requireFile('tokenizer.json');
+    } else {
+      requireFile('preprocessor_config.json');
+      if (!isFileLargerThan(path.join(dir, 'tokenizer.json'), 0)) {
+        requireFile('merges.txt');
+        requireFile('vocab.json');
+      }
+    }
+    const index = [
+      'model.safetensors.index.json',
+      'pytorch_model.bin.index.json',
+    ].find((name) => entries.includes(name));
+    if (index) return missing.concat(checkShardIndex(dir, index));
+    if (!isFileLargerThan(path.join(dir, 'pytorch_model.bin'), 1024)) {
+      requireFile('model.safetensors', 1024);
+    }
+    return missing;
+  } catch {
     return ['config.json', 'model.safetensors'];
   }
-  const entries = fs.readdirSync(dir);
-  if (!entries.includes('config.json')) missing.push('config.json');
-  const tmpFiles = entries.filter((name) => name.endsWith('.tmp'));
-  if (tmpFiles.length > 0) missing.push(...tmpFiles);
-
-  const indexPath = path.join(dir, 'model.safetensors.index.json');
-  if (fs.existsSync(indexPath)) {
-    try {
-      const indexJson = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-      const weightMap = indexJson?.weight_map;
-      if (!weightMap || typeof weightMap !== 'object') {
-        missing.push('model.safetensors.index.json');
-        return missing;
-      }
-      const shards = new Set(Object.values(weightMap) as string[]);
-      if (shards.size === 0) {
-        missing.push('model.safetensors');
-        return missing;
-      }
-      for (const shard of shards) {
-        try {
-          const shardPath = resolveSafeRepoFileDest(dir, shard);
-          if (!fs.existsSync(shardPath) || fs.statSync(shardPath).size <= 0) {
-            missing.push(shard);
-          }
-        } catch {
-          missing.push(shard);
-        }
-      }
-      return missing;
-    } catch {
-      missing.push('model.safetensors.index.json');
-      return missing;
-    }
-  }
-
-  const hasSingleShard = entries.some((name) => {
-    if (!name.endsWith('.safetensors') && !name.endsWith('.bin')) return false;
-    try {
-      const st = fs.statSync(path.join(dir, name));
-      return st.isFile() && st.size > 1024;
-    } catch {
-      return false;
-    }
-  });
-  if (!hasSingleShard) missing.push('model.safetensors');
-  return missing;
 }
 
 export function hasCompleteCanaryTokenizer(dir: string): boolean {
@@ -309,57 +296,45 @@ function isFileLargerThan(filePath: string, minBytes: number): boolean {
   }
 }
 
-/**
- * 精确匹配 HuggingFace FireRedASR2 实际文件结构：
- * - firered2-aed: model.pth.tar (>1MB), cmvn.ark (>0), dict.txt (>0), train_bpe1000.model (>0)
- * - firered2-llm: model.pth.tar (>1KB, 约 79KB), asr_encoder.pth.tar (>1MB, 约 3.6GB),
- *                 cmvn.ark (>0), Qwen2-7B-Instruct (完整 HF 分片权重)
- */
+/** 就绪检查不在主线程同步读入大文件；下载和导入阶段异步校验摘要。 */
 export function getMissingFireRed2Files(dir: string, arch: string): string[] {
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-    return arch === 'firered2-aed'
-      ? ['model.pth.tar', 'cmvn.ark', 'dict.txt', 'train_bpe1000.model']
-      : [
-          'model.pth.tar',
-          'asr_encoder.pth.tar',
-          'cmvn.ark',
-          path.join('Qwen2-7B-Instruct', 'config.json'),
-          path.join('Qwen2-7B-Instruct', 'model.safetensors'),
-        ];
-  }
   const missing: string[] = [];
-  const entries = fs.readdirSync(dir);
-  for (const tmp of entries.filter((name) => name.endsWith('.tmp'))) {
-    missing.push(tmp);
-  }
-  if (!isFileLargerThan(path.join(dir, 'cmvn.ark'), 0)) {
-    missing.push('cmvn.ark');
-  }
-  if (arch === 'firered2-aed') {
-    if (!isFileLargerThan(path.join(dir, 'model.pth.tar'), 1024 * 1024)) {
-      missing.push('model.pth.tar');
+  for (const [name, size] of fireRedManifest(arch).files) {
+    try {
+      const st = fs.statSync(path.join(dir, name));
+      if (st.isFile() && st.size === size) continue;
+    } catch {
+      // Missing or unreadable file.
     }
-    if (!isFileLargerThan(path.join(dir, 'dict.txt'), 0)) {
-      missing.push('dict.txt');
-    }
-    if (!isFileLargerThan(path.join(dir, 'train_bpe1000.model'), 0)) {
-      missing.push('train_bpe1000.model');
+    missing.push(path.normalize(name));
+  }
+  if (missing.length) return missing;
+  try {
+    missing.push(
+      ...fs.readdirSync(dir).filter((name) => name.endsWith('.tmp')),
+    );
+    if (arch === 'firered2-llm') {
+      const subdir = 'Qwen2-7B-Instruct';
+      const llm = path.join(dir, subdir);
+      // A competing single file or adapter could override the verified shards.
+      const conflicts = fs
+        .readdirSync(llm)
+        .filter(
+          (name) =>
+            name.endsWith('.tmp') ||
+            /^(model\.safetensors|pytorch_model\.bin|adapter_config\.json)$/i.test(
+              name,
+            ),
+        );
+      const shards = checkShardIndex(llm, 'model.safetensors.index.json', 4);
+      missing.push(
+        ...conflicts.concat(shards).map((name) => path.join(subdir, name)),
+      );
     }
     return missing;
+  } catch {
+    return ['model.pth.tar'];
   }
-
-  // firered2-llm
-  if (!isFileLargerThan(path.join(dir, 'model.pth.tar'), 1024)) {
-    missing.push('model.pth.tar');
-  }
-  if (!isFileLargerThan(path.join(dir, 'asr_encoder.pth.tar'), 1024 * 1024)) {
-    missing.push('asr_encoder.pth.tar');
-  }
-  const llmDir = path.join(dir, 'Qwen2-7B-Instruct');
-  for (const llmMissing of getMissingHfWeightFiles(llmDir)) {
-    missing.push(path.join('Qwen2-7B-Instruct', llmMissing));
-  }
-  return missing;
 }
 
 export function hasCompleteFireRed2Weights(dir: string, arch: string): boolean {
@@ -386,17 +361,8 @@ export function validateQwenGpuModelDir(
     };
   }
 
-  if (spec.family === 'canary') {
-    const missing = getMissingHfWeightFiles(dir);
-    return {
-      ok: missing.length === 0,
-      missing,
-      layout: 'single-asr',
-    };
-  }
-
-  if (spec.family === 'omniasr') {
-    const missing = getMissingHfWeightFiles(dir);
+  if (spec.family === 'canary' || spec.family === 'omniasr') {
+    const missing = getMissingHfWeightFiles(dir, spec.family);
     return {
       ok: missing.length === 0,
       missing,

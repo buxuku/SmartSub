@@ -115,7 +115,12 @@ import {
   getTtsModelsRoot,
   getTtsArchiveUrl,
 } from './ttsModelCatalog';
-import { shutdownPythonRuntime } from './pythonRuntime';
+import {
+  getPythonRuntimeManager,
+  shutdownPythonRuntime,
+} from './pythonRuntime';
+import { commitGpuModelImport } from './qwenGpu/sidecar';
+import { stageFireRedImport } from './qwenGpu/fireRed2Integrity';
 import { isSherpaLibInstalled } from './sherpaOnnx/sherpaLibPaths';
 import { getSherpaAsrRuntime } from './sherpaOnnx/sherpaFunasrRuntime';
 import { getSherpaTtsRuntime } from './sherpaOnnx/ttsRuntime';
@@ -276,25 +281,8 @@ function resolveImportPlan(
           }),
       };
     }
-    if (spec.family === 'firered2') {
-      const reqFiles =
-        spec.arch === 'firered2-aed'
-          ? ['model.pth.tar', 'cmvn.ark', 'dict.txt', 'train_bpe1000.model']
-          : [
-              'model.pth.tar',
-              'asr_encoder.pth.tar',
-              'cmvn.ark',
-              path.join('Qwen2-7B-Instruct', 'config.json'),
-              path.join('Qwen2-7B-Instruct', 'model.safetensors'),
-            ];
-      return {
-        requiredFiles: reqFiles,
-        destDir: getQwenGpuAsrModelDir(spec.id),
-        validate: (dir) => validateQwenGpuModelDir(spec, dir),
-      };
-    }
     return {
-      requiredFiles: ['config.json', 'model.safetensors'],
+      requiredFiles: [], // 由 validateQwenGpuModelDir 按模型族校验布局。
       destDir: getQwenGpuAsrModelDir(spec.id),
       validate: (dir) => validateQwenGpuModelDir(spec, dir),
     };
@@ -1049,10 +1037,11 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
 
       // Qwen3-ASR 用户直接选中单 ASR 目录（而非父 bundle 目录）时，写入对应 asrDir 并直接共享已有 ForcedAligner
       let effectivePlan = plan;
-      if (engine === 'qwenGpu') {
-        const gpuSpec = findGpuModelSpec(options?.modelId);
+      const gpuSpec =
+        engine === 'qwenGpu' ? findGpuModelSpec(options?.modelId) : undefined;
+      if (gpuSpec) {
         if (
-          gpuSpec?.family === 'qwen3' &&
+          gpuSpec.family === 'qwen3' &&
           !hasCompleteHfWeights(path.join(srcDir, gpuSpec.asrDirName)) &&
           hasCompleteHfWeights(srcDir)
         ) {
@@ -1073,7 +1062,11 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
       const backupDir = `${effectivePlan.destDir}.backup-${transactionId}`;
       try {
         // 先复制到同父目录 staging 并复校验，失败时不触碰已有模型。
-        await fse.copy(srcDir, stagedDir, { overwrite: true });
+        if (gpuSpec?.family === 'firered2') {
+          await stageFireRedImport(srcDir, stagedDir, gpuSpec.arch);
+        } else {
+          await fse.copy(srcDir, stagedDir, { overwrite: true });
+        }
         const post = validateImportLayout(effectivePlan, stagedDir);
         if (!post.ok) {
           return {
@@ -1088,17 +1081,21 @@ export function setupSystemInfoManager(mainWindow: BrowserWindow) {
           getSherpaTtsRuntime().dispose();
         } else if (engine === 'speakerDiarization') {
           getSpeakerDiarizationRuntime().dispose();
-        } else if (engine === 'qwenGpu') {
-          await shutdownPythonRuntime();
-        } else if (engine !== 'fasterWhisper') {
+        } else if (engine !== 'fasterWhisper' && engine !== 'qwenGpu') {
           getSherpaAsrRuntime().dispose();
         }
-        await commitStagedDirectory({
-          stagedDir,
-          destDir: effectivePlan.destDir,
-          backupDir,
-          onCleanupWarning: (message) => logMessage(message, 'warning'),
-        });
+        const commit = () =>
+          commitStagedDirectory({
+            stagedDir,
+            destDir: effectivePlan.destDir,
+            backupDir,
+            onCleanupWarning: (message) => logMessage(message, 'warning'),
+          });
+        if (engine === 'qwenGpu') {
+          await commitGpuModelImport(getPythonRuntimeManager, commit);
+        } else {
+          await commit();
+        }
         return { success: true };
       } catch (error) {
         logMessage(`import model error: ${error}`, 'error');

@@ -110,6 +110,13 @@ test('isQwenGpuRuntimeDirReady rejects partial directory before pip finishes or 
   seedFakeRuntime(dir, { status: 'ready' });
   assert.equal(isQwenGpuRuntimeDirReady(dir, 'qwen3-asr-gpu'), true);
   assert.equal(isQwenGpuRuntimeDirReady(dir, 'omniasr-gpu'), false);
+  const legacy = path.join(dir, 'site-packages-firered2');
+  const pkg = path.join(legacy, 'fireredasr2s', 'fireredasr2');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.mkdirSync(path.join(legacy, 'kaldi_native_fbank'));
+  fs.writeFileSync(path.join(pkg, 'asr.py'), '# legacy');
+  assert.equal(isQwenGpuRuntimeDirReady(dir, 'firered2-gpu'), false);
+  assert.equal(isQwenGpuRuntimeDirReady(dir, 'qwen3-asr-gpu'), true);
 });
 
 test('runAtomicRuntimeInstall keeps existing runtime untouched on cancel/network/probe failures and swaps cleanly on retry', async (t) => {
@@ -192,54 +199,140 @@ test('runAtomicRuntimeInstall keeps existing runtime untouched on cancel/network
   assert.deepEqual(fs.readdirSync(root), ['qwen3-asr-gpu']);
 });
 
-test('FireRedASR2-LLM shared validation rejects incomplete Qwen2-7B-Instruct shards or missing asr_encoder.pth.tar', (t) => {
+test('FireRed official 1,472-byte encoder, four shards and tokenizer must all be present', (t) => {
   const dir = makeTempDir(t, 'smartsub-firered-llm-');
   const spec = getGpuModelSpec('fireredasr2-llm');
+  const llm = path.join(dir, 'Qwen2-7B-Instruct');
+  fs.mkdirSync(llm);
+  // Fake only the large sizes; never allocate GB-sized fixtures (including on Windows).
+  const largeFiles = new Map<string, number>();
+  const stat = fs.statSync;
+  t.mock.method(fs, 'statSync', (file, ...args) => {
+    const st = stat(file, ...args);
+    if (largeFiles.has(file)) st.size = largeFiles.get(file)!;
+    return st;
+  });
+  function seed(file: string, size: number) {
+    fs.writeFileSync(file, 'x');
+    largeFiles.set(file, size);
+  }
+  seed(path.join(dir, 'model.pth.tar'), 3_627_720_250);
+  seed(path.join(dir, 'cmvn.ark'), 1311);
+  const encoder = path.join(dir, 'asr_encoder.pth.tar');
+  seed(encoder, 1472);
+  for (const [file, size] of Object.entries({
+    'config.json': 663,
+    'generation_config.json': 243,
+    'tokenizer.json': 7028015,
+    'tokenizer_config.json': 1288,
+    'merges.txt': 1671839,
+    'vocab.json': 2776833,
+  })) {
+    seed(path.join(llm, file), size);
+  }
+  const weight_map: Record<string, string> = {};
+  [3945426872, 3864726352, 3864726408, 3556392240].forEach((size, i) => {
+    const name = 'model-0000' + (i + 1) + '-of-00004.safetensors';
+    weight_map['weight' + i] = name;
+    seed(path.join(llm, name), size);
+  });
+  const index = path.join(llm, 'model.safetensors.index.json');
+  fs.writeFileSync(index, JSON.stringify({ weight_map }).padEnd(27752));
+  assert.deepEqual(validateQwenGpuModelDir(spec, dir).missing, []);
+  assert.equal(hasCompleteFireRed2Weights(dir, spec.arch), true);
+  for (const [file, size] of Array.from(largeFiles)) {
+    largeFiles.set(file, size - 1);
+    assert.equal(hasCompleteFireRed2Weights(dir, spec.arch), false, file);
+    largeFiles.set(file, size);
+  }
+  const alias = 'model-00001-of-00001.safetensors';
+  seed(path.join(llm, alias), 2048);
+  fs.writeFileSync(
+    index,
+    JSON.stringify({ weight_map: { a: alias } }).padEnd(27752),
+  );
+  assert.equal(hasCompleteFireRed2Weights(dir, spec.arch), false);
+  fs.rmSync(index);
+  assert.equal(hasCompleteFireRed2Weights(dir, spec.arch), false);
+});
 
-  // Seed files matching real HF FireRedASR2-LLM layout
-  fs.writeFileSync(path.join(dir, 'model.pth.tar'), Buffer.alloc(79_172, 1));
-  fs.writeFileSync(path.join(dir, 'cmvn.ark'), Buffer.alloc(1024, 1));
-  fs.mkdirSync(path.join(dir, 'Qwen2-7B-Instruct'), { recursive: true });
-  fs.writeFileSync(
-    path.join(dir, 'Qwen2-7B-Instruct', 'config.json'),
-    '{"model_type":"qwen2"}',
-  );
-  fs.writeFileSync(
-    path.join(dir, 'Qwen2-7B-Instruct', 'model.safetensors.index.json'),
-    JSON.stringify({
-      weight_map: {
-        'a.weight': 'model-00001-of-00002.safetensors',
-        'b.weight': 'model-00002-of-00002.safetensors',
-      },
-    }),
-  );
-  fs.writeFileSync(
-    path.join(dir, 'Qwen2-7B-Instruct', 'model-00001-of-00002.safetensors'),
-    Buffer.alloc(2048, 2),
-  );
+test('Qwen: an interrupted download before the next request opens a .tmp is not installed', (t) => {
+  const dir = makeTempDir(t, 'smartsub-shard-');
+  const spec = getGpuModelSpec('qwen3-asr-1.7b-aligned');
+  const ready = () =>
+    validateQwenGpuModelDir(spec, dir, {
+      allowSingleAsr: true,
+      hasReusableAligner: true,
+    }).ok;
+  for (const file of [
+    'config.json',
+    'preprocessor_config.json',
+    'tokenizer_config.json',
+    'merges.txt',
+    'vocab.json',
+  ]) {
+    fs.writeFileSync(path.join(dir, file), '{}');
+  }
+  const a = 'model-00001-of-00002.safetensors';
+  const b = 'model-00002-of-00002.safetensors';
+  const index = path.join(dir, 'model.safetensors.index.json');
+  const seed = (file: string) =>
+    fs.writeFileSync(path.join(dir, file), Buffer.alloc(2048, 1));
+  seed(a);
+  assert.equal(ready(), false);
+  fs.writeFileSync(index, JSON.stringify({ weight_map: { a, b } }));
+  assert.equal(ready(), false);
+  seed(b);
+  assert.equal(ready(), true);
+  for (const weight_map of [
+    { a },
+    [a, b],
+    { a, b: '../x' },
+    { a, b: 'config.json' },
+    {},
+  ]) {
+    fs.writeFileSync(index, JSON.stringify({ weight_map }));
+    assert.equal(ready(), false);
+  }
+  fs.rmSync(index);
+  assert.equal(ready(), false);
+  seed('model.safetensors');
+  assert.equal(ready(), true);
+  fs.rmSync(path.join(dir, 'vocab.json'));
+  assert.equal(ready(), false);
+});
 
-  // Missing asr_encoder.pth.tar AND shard 2
-  const res1 = validateQwenGpuModelDir(spec, dir);
-  assert.equal(res1.ok, false);
-  assert.equal(hasCompleteFireRed2Weights(dir, 'firered2-llm'), false);
-  assert.equal(res1.missing.includes('asr_encoder.pth.tar'), true);
-  assert.equal(
-    res1.missing.includes(
-      path.join('Qwen2-7B-Instruct', 'model-00002-of-00002.safetensors'),
-    ),
-    true,
+test('Canary loads only model.safetensors, not a .bin or sharded checkpoint', (t) => {
+  const dir = makeTempDir(t, 'smartsub-canary-');
+  const spec = getGpuModelSpec('canary-qwen-2.5b');
+  assert.equal(spec.family, 'canary');
+  fs.writeFileSync(path.join(dir, 'config.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'pytorch_model.bin'), Buffer.alloc(2048, 1));
+  assert.equal(validateQwenGpuModelDir(spec, dir).ok, false);
+  const shard = 'model-00001-of-00001.safetensors';
+  fs.writeFileSync(path.join(dir, shard), Buffer.alloc(2048, 1));
+  fs.writeFileSync(
+    path.join(dir, 'model.safetensors.index.json'),
+    JSON.stringify({ weight_map: { a: shard } }),
   );
+  assert.equal(validateQwenGpuModelDir(spec, dir).ok, false);
+  fs.writeFileSync(path.join(dir, 'model.safetensors'), Buffer.alloc(2048, 1));
+  assert.equal(validateQwenGpuModelDir(spec, dir).ok, true);
+});
 
-  // Complete all required files -> passes
-  fs.writeFileSync(
-    path.join(dir, 'asr_encoder.pth.tar'),
-    Buffer.alloc(1024 * 1024 + 16, 3),
-  );
-  fs.writeFileSync(
-    path.join(dir, 'Qwen2-7B-Instruct', 'model-00002-of-00002.safetensors'),
-    Buffer.alloc(2048, 4),
-  );
-  const res2 = validateQwenGpuModelDir(spec, dir);
-  assert.equal(res2.ok, true);
-  assert.equal(hasCompleteFireRed2Weights(dir, 'firered2-llm'), true);
+test('OmniASR needs processor and tokenizer assets alongside complete weights', (t) => {
+  const dir = makeTempDir(t, 'smartsub-omni-');
+  const spec = getGpuModelSpec('omniasr-ctc-300m-v2');
+  for (const name of [
+    'config.json',
+    'processor_config.json',
+    'tokenizer_config.json',
+    'tokenizer.json',
+  ]) {
+    fs.writeFileSync(path.join(dir, name), '{}');
+  }
+  fs.writeFileSync(path.join(dir, 'model.safetensors'), Buffer.alloc(2048));
+  assert.equal(validateQwenGpuModelDir(spec, dir).ok, true);
+  fs.rmSync(path.join(dir, 'processor_config.json'));
+  assert.equal(validateQwenGpuModelDir(spec, dir).ok, false);
 });
