@@ -3,9 +3,38 @@
  *
  * 规则：按文件名主干（去扩展名）匹配——字幕主干与视频主干完全一致优先；
  * 其次接受「视频主干 + '.'」前缀（如 foo.zh.srt ↔ foo.mp4，覆盖本应用
- * 交付物与常见语言后缀命名）。每个字幕至多配一个视频；.txt 字幕不参与
- * 配对（烧录/配音均不可用）。
+ * 交付物与常见语言后缀命名）。主干比较忽略大小写，完全同名优先于仅大小写
+ * 不同的同名。每个字幕至多配一个视频；.txt 字幕不参与配对（烧录/配音均不可用）。
  */
+
+function sameStem(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+function hasStemPrefix(fileName: string, stem: string): boolean {
+  return fileName.toLowerCase().startsWith(`${stem.toLowerCase()}.`);
+}
+
+function pickByStem<T extends PairableFile>(
+  usable: T[],
+  isTaken: (item: T) => boolean,
+  stem: string,
+): T | undefined {
+  const exact =
+    usable.find((item) => !isTaken(item) && item.fileName === stem) ??
+    usable.find((item) => !isTaken(item) && sameStem(item.fileName, stem));
+  if (exact) return exact;
+  // 前缀候选按主干排序，保证多语言后缀时选取确定（foo.en < foo.zh）
+  const sameCase = usable.filter(
+    (item) => !isTaken(item) && item.fileName.startsWith(`${stem}.`),
+  );
+  const pool = sameCase.length
+    ? sameCase
+    : usable.filter(
+        (item) => !isTaken(item) && hasStemPrefix(item.fileName, stem),
+      );
+  return pool.sort((a, b) => a.fileName.localeCompare(b.fileName))[0];
+}
 
 export interface PairableFile {
   filePath: string;
@@ -94,18 +123,7 @@ export function pairMediaWithSubtitles<
   const unpairedMedia: M[] = [];
 
   for (const media of mediaFiles) {
-    const exact = usable.find(
-      (s) => !taken.has(s) && s.fileName === media.fileName,
-    );
-    // 前缀候选按主干排序，保证多语言后缀时选取确定（foo.en < foo.zh）
-    const prefix = exact
-      ? undefined
-      : usable
-          .filter(
-            (s) => !taken.has(s) && s.fileName.startsWith(`${media.fileName}.`),
-          )
-          .sort((a, b) => a.fileName.localeCompare(b.fileName))[0];
-    const hit = exact ?? prefix;
+    const hit = pickByStem(usable, (s) => taken.has(s), media.fileName);
     if (hit) {
       taken.add(hit);
       pairs.push({ media, subtitle: hit });
@@ -165,22 +183,12 @@ export function pairMediaWithManuscripts<
   }
 
   for (const media of mediaFiles) {
-    // 规则 1：主干同名精准匹配
-    const exact = usable.find(
-      (s) => !taken.has(s.filePath) && s.fileName === media.fileName,
+    // 规则 1/2：主干同名，其次语言后缀前缀；比较忽略大小写
+    const hit = pickByStem(
+      usable,
+      (s) => taken.has(s.filePath),
+      media.fileName,
     );
-    // 规则 2：主干前缀匹配（如 video.zh.md ↔ video.mp4）
-    const prefix = exact
-      ? undefined
-      : usable
-          .filter(
-            (s) =>
-              !taken.has(s.filePath) &&
-              s.fileName.startsWith(`${media.fileName}.`),
-          )
-          .sort((a, b) => a.fileName.localeCompare(b.fileName))[0];
-
-    const hit = exact ?? prefix;
     if (hit) {
       taken.add(hit.filePath);
       pairs.push({ media, manuscript: hit });

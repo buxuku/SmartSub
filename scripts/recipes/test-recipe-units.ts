@@ -349,6 +349,39 @@ const pf = (filePath: string) => ({
     'pair: 字幕单次占用（先到先得）',
   );
 }
+{
+  const r = pairMediaWithSubtitles(
+    [pf('/v/Demo.mp4')],
+    [pf('/v/demo.srt')],
+  );
+  eq(
+    [r.pairs.length, r.pairs[0]?.subtitle.fileName],
+    [1, 'demo'],
+    'pair: 主干大小写不同仍配对',
+  );
+}
+{
+  const r = pairMediaWithSubtitles(
+    [pf('/v/Clip.mp4')],
+    [pf('/v/clip.zh.srt')],
+  );
+  eq(
+    r.pairs[0]?.subtitle.fileName,
+    'clip.zh',
+    'pair: 语言后缀前缀忽略主干大小写',
+  );
+}
+{
+  const r = pairMediaWithSubtitles(
+    [pf('/v/demo.mp4')],
+    [pf('/v/DEMO.srt'), pf('/v/demo.srt')],
+  );
+  eq(
+    r.pairs[0]?.subtitle.filePath,
+    '/v/demo.srt',
+    'pair: 完全同名优先于仅大小写不同的字幕',
+  );
+}
 
 // ── pairMediaWithSubtitlesManual ────────────────────────────────────────────
 
@@ -530,6 +563,21 @@ const pf = (filePath: string) => ({
     [r.pairs.length, r.unpairedMedia.length, r.unpairedManuscripts.length],
     [0, 1, 1],
     'pair-manuscript: srt 不参与文稿配对',
+  );
+}
+{
+  // 两个文件时不会走单文件宽容配对，主干大小写仍须对上
+  const r = pairMediaWithManuscripts(
+    [pf('/v/Demo.mp4'), pf('/v/Other.mkv')],
+    [pf('/v/demo.md'), pf('/v/other.txt')],
+  );
+  eq(
+    r.pairs.map((p) => [p.media.fileName, p.manuscript.fileName]),
+    [
+      ['Demo', 'demo'],
+      ['Other', 'other'],
+    ],
+    'pair-manuscript: 主干大小写不同仍配对',
   );
 }
 
