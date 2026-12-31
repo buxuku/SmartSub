@@ -127,6 +127,10 @@ export function resolveThinkingParams(
   if (id === 'siliconflow' || matchesUrl(provider, 'siliconflow')) {
     return { enable_thinking: false };
   }
+  if (id === 'voight' || matchesUrl(provider, 'gateway.voight.xyz')) {
+    // Qwen 可以关闭思考；GLM 5.x 始终思考，下发关闭参数会返回 400。
+    return model.startsWith('qwen/') ? { reasoning_effort: 'none' } : undefined;
+  }
   if (
     matchesUrl(provider, 'volces.com') ||
     matchesUrl(provider, 'volcengine')

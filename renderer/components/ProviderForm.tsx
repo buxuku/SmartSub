@@ -127,6 +127,14 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
         'THUDM/glm-4-9b-chat',
       ],
     },
+    voight: {
+      fallbackModels: [
+        'qwen/qwen4-35b-a3b',
+        'qwen/qwen3.8-27b',
+        'z-ai/glm-5.4',
+        'z-ai/glm-5.3-flash',
+      ],
+    },
     qwen: {
       fallbackModels: ['qwen-turbo', 'qwen-plus', 'qwen-max'],
     },

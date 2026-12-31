@@ -11,7 +11,7 @@ sidebar_position: 8
 
 ## 选择服务
 
-当前支持 OpenAI 兼容接口，包括自定义 OpenAI 服务、DeepSeek、DeerAPI、Gemini、SiliconFlow 和通义千问。所选模型需要支持流式回复和工具调用。原生 Ollama 与 Azure OpenAI 专用接口暂不接入；传统机器翻译服务不能用于聊天。
+当前支持 OpenAI 兼容接口，包括自定义 OpenAI 服务、DeepSeek、DeerAPI、Voight、Gemini、SiliconFlow 和通义千问。所选模型需要支持流式回复和工具调用。原生 Ollama 与 Azure OpenAI 专用接口暂不接入；传统机器翻译服务不能用于聊天。
 
 在输入框底部、发送按钮左侧切换服务和模型。手动保存服务配置后，列表自动刷新。
 

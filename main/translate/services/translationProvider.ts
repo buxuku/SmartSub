@@ -65,6 +65,7 @@ export const TRANSLATOR_MAP = {
   Gemini: openaiTranslator,
   qwen: openaiTranslator,
   siliconflow: openaiTranslator,
+  voight: openaiTranslator,
   google: googleTranslator,
   youdaoFree: youdaoFreeTranslator,
   bingFree: bingFreeTranslator,

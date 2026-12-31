@@ -70,6 +70,25 @@ async function run(): Promise<void> {
     'map: siliconflow by id → enable_thinking false',
   );
   eq(
+    resolveThinkingParams({ id: 'voight', modelName: 'qwen/qwen4-35b-a3b' }),
+    { reasoning_effort: 'none' },
+    'map: voight qwen by id → reasoning_effort none',
+  );
+  eq(
+    resolveThinkingParams({
+      id: 'openai_321',
+      apiUrl: 'https://gateway.voight.xyz/v1',
+      modelName: 'qwen/qwen3.8-27b',
+    }),
+    { reasoning_effort: 'none' },
+    'map: voight qwen by url → reasoning_effort none',
+  );
+  eq(
+    resolveThinkingParams({ id: 'voight', modelName: 'z-ai/glm-5.4' }),
+    undefined,
+    'map: voight always-thinking model → no param',
+  );
+  eq(
     resolveThinkingParams({
       id: 'openai_456',
       apiUrl: 'https://ark.cn-beijing.volces.com/api/v3',

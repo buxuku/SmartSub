@@ -114,5 +114,6 @@ export const ASSISTANT_PROVIDER_TYPES = new Set([
   'DeerAPI',
   'Gemini',
   'siliconflow',
+  'voight',
   'qwen',
 ]);
