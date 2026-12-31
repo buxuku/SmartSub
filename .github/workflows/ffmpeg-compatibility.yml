@@ -3,7 +3,7 @@ name: FFmpeg compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/ffmpeg-compatibility]
+    branches: [main]
     paths:
       - 'main/helpers/**'
       - 'types/**'

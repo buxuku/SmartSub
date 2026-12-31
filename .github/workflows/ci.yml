@@ -6,18 +6,54 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  plan:
+    name: CI plan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.route.outputs.app }}
+      docs: ${{ steps.route.outputs.docs }}
+    steps:
+      # Full history for merge-base, sparse checkout to avoid downloading media.
+      - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github/ci
+      - name: Select checks (manual or missing policy = full)
+        id: route
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          POLICY: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          # A PR cannot opt itself out by editing its copy of the classifier.
+          if [[ "$POLICY" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$POLICY:.github/ci/plan.py"; then
+            git show "$POLICY:.github/ci/plan.py" | python3 -I -
+          else
+            echo '::warning::No routing policy at base; running full checks'
+          fi
+
   app:
+    needs: plan
+    if: "!cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.app != 'false')"
     name: App checks (i18n / unit tests / build)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - name: Check out Git repository
         uses: actions/checkout@v4
+
+      - name: Test CI routing
+        run: python3 -m unittest discover -s .github/ci
 
       - name: Install Node.js
         uses: actions/setup-node@v4
@@ -45,7 +81,7 @@ jobs:
       - name: Install fonts for subtitle rendering tests
         run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk
 
-      - name: Tests (Pro baseline and workflow reliability)
+      - name: Tests (Pro baseline including glossary and workflow reliability)
         run: yarn test:pro-baseline
 
       - name: Unit tests (engines)
@@ -76,9 +112,6 @@ jobs:
 
       - name: Unit tests (multi-format subtitle output)
         run: yarn test:subtitle-output
-
-      - name: Unit tests (glossary)
-        run: yarn test:glossary
 
       - name: Unit tests (structured output fallback)
         run: yarn test:structured-output
@@ -134,6 +167,8 @@ jobs:
         run: yarn check:jassub-guard
 
   docs:
+    needs: plan
+    if: "!cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.docs != 'false')"
     name: Docs build (Docusaurus)
     runs-on: ubuntu-22.04
     timeout-minutes: 15
