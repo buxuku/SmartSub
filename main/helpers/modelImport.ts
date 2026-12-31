@@ -31,16 +31,32 @@ export interface ModelFileSizeExpectation {
 /**
  * 校验源目录是否含某模型的全部必需文件。
  * requiredFiles 支持嵌套相对路径（如 `tokenizer/vocab.json`）。每项必须是
- * 非符号链接的普通文件且大小大于 0，避免把半截下载、空占位文件或目录误判为模型。
+ * 非空普通文件，且不能是未拉取的 Git LFS 指针。导入时仍不接受符号链接。
  */
 export function validateModelLayout(
   srcDir: string,
   requiredFiles: readonly string[],
+  {
+    followSymlinks = false,
+    expectedSizes,
+  }: {
+    followSymlinks?: boolean;
+    expectedSizes?: ReadonlyMap<string, number>;
+  } = {},
 ): LayoutCheckResult {
   const missing = requiredFiles.filter((rel) => {
     try {
-      const stat = fs.lstatSync(path.join(srcDir, rel));
-      return !stat.isFile() || stat.size <= 0;
+      const file = path.join(srcDir, rel);
+      const stat = followSymlinks ? fs.statSync(file) : fs.lstatSync(file);
+      if (!stat.isFile() || stat.size === 0) return true;
+      if (expectedSizes && expectedSizes.get(rel) !== stat.size) return true;
+      // 只读取可能是 LFS 指针的小文件，不按固定大小判断不同版本的权重。
+      return (
+        stat.size <= 1024 &&
+        /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\n/.test(
+          fs.readFileSync(file, 'utf8'),
+        )
+      );
     } catch {
       return true;
     }

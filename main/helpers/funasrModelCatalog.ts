@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { app } from 'electron';
 import { getDownloadEndpoints } from './config/downloadConfig';
-import { resolveBundledVadPath } from './modelImport';
+import { resolveBundledVadPath, validateModelLayout } from './modelImport';
 import { resolveModelRoot } from './storagePaths';
 
 /** funasr 模型根目录：单独覆盖 > 统一存储目录 > userData/models/funasr */
@@ -108,11 +108,36 @@ export function getFunasrModelDir(id: FunasrModelId): string {
   return dir;
 }
 
+/** 下载前确认清单可用，后续每次检查都重新读取磁盘上的必需文件。 */
+export function createFunasrInstallCheck(
+  dir: string,
+  requiredFiles: readonly string[],
+  files: readonly { path: string; size?: number }[],
+): () => boolean {
+  const expectedSizes = new Map<string, number>();
+  for (const { path: name, size } of files) {
+    if (expectedSizes.has(name))
+      throw new Error(`Duplicate model file: ${name}`);
+    if (!size || !Number.isSafeInteger(size) || size < 0)
+      throw new Error(`Invalid model file size: ${name}`);
+    expectedSizes.set(name, size);
+  }
+  if (!requiredFiles.every((name) => expectedSizes.has(name))) {
+    throw new Error('incomplete model tree');
+  }
+  return () =>
+    validateModelLayout(dir, requiredFiles, {
+      followSymlinks: true,
+      expectedSizes,
+    }).ok;
+}
+
 export function isFunasrModelInstalled(id: FunasrModelId): boolean {
   const dir = path.join(getFunasrModelsRoot(), FUNASR_MODELS[id].dirName);
-  return FUNASR_MODELS[id].requiredFiles.every((f) =>
-    fs.existsSync(path.join(dir, f)),
-  );
+  // 已安装目录可以链接到本地共享模型缓存。
+  return validateModelLayout(dir, FUNASR_MODELS[id].requiredFiles, {
+    followSymlinks: true,
+  }).ok;
 }
 
 /**
