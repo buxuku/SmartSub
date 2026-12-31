@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: '发版前填入预期完整 SHA；不一致则失败。此入口只验证，不签名、不发布。'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -23,7 +28,24 @@ jobs:
     outputs:
       app: ${{ steps.route.outputs.app }}
       docs: ${{ steps.route.outputs.docs }}
+      automation: ${{ steps.route.outputs.automation }}
+      cross_platform: ${{ steps.route.outputs.cross_platform }}
+      ffmpeg: ${{ steps.route.outputs.ffmpeg }}
+      crash: ${{ steps.route.outputs.crash }}
+      driveroot: ${{ steps.route.outputs.driveroot }}
+      gpu: ${{ steps.route.outputs.gpu }}
+      nonascii: ${{ steps.route.outputs.nonascii }}
     steps:
+      - name: Check requested release candidate
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED: ${{ inputs.candidate_sha }}
+        run: |
+          echo "Full CI for $GITHUB_SHA"
+          if [[ -n "$EXPECTED" && "$EXPECTED" != "$GITHUB_SHA" ]]; then
+            echo '::error::Selected ref no longer points to the requested candidate'
+            exit 1
+          fi
       # Full history for merge-base, sparse checkout to avoid downloading media.
       - uses: actions/checkout@v4
         if: github.event_name != 'workflow_dispatch'
@@ -46,7 +68,7 @@ jobs:
 
   app:
     needs: plan
-    if: "!cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.app != 'false')"
+    if: "!cancelled() && (needs.plan.result == 'success' || github.event_name != 'workflow_dispatch') && needs.plan.outputs.app != 'false'"
     name: App checks (i18n / unit tests / build)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -121,6 +143,11 @@ jobs:
       - name: Tests (custom parameter editing and requests)
         run: yarn test:custom-parameters
 
+      - name: Tests (provider thinking controls and fallback)
+        run: |
+          yarn test:thinking-control
+          yarn test:provider-fallback
+
       - name: Unit tests (translation cancel)
         run: yarn test:translation-cancel
 
@@ -170,7 +197,7 @@ jobs:
 
   docs:
     needs: plan
-    if: "!cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.docs != 'false')"
+    if: "!cancelled() && (needs.plan.result == 'success' || github.event_name != 'workflow_dispatch') && needs.plan.outputs.docs != 'false'"
     name: Docs build (Docusaurus)
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -192,3 +219,75 @@ jobs:
       - name: Build docs site
         working-directory: docs
         run: yarn build
+
+  # The jobs below reuse the same workflow files and SHA, without secrets.
+  # Missing outputs (manual, first rollout, or planner failure) never narrow CI.
+  automation:
+    name: MCP and CLI integration
+    needs: plan
+    if: "!cancelled() && (needs.plan.result == 'success' || github.event_name != 'workflow_dispatch') && needs.plan.outputs.automation != 'false'"
+    uses: ./.github/workflows/automation.yml
+    with:
+      linux_only: ${{ github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.cross_platform == 'false' }}
+
+  ffmpeg:
+    name: FFmpeg compatibility
+    needs: plan
+    if: "!cancelled() && (needs.plan.result == 'success' || github.event_name != 'workflow_dispatch') && needs.plan.outputs.ffmpeg != 'false'"
+    uses: ./.github/workflows/ffmpeg-compatibility.yml
+
+  crash:
+    name: Crash diagnostics
+    needs: plan
+    if: "!cancelled() && (needs.plan.result == 'success' || github.event_name != 'workflow_dispatch') && needs.plan.outputs.crash != 'false'"
+    uses: ./.github/workflows/crash-diagnostics.yml
+
+  driveroot:
+    name: Windows drive-root export
+    needs: plan
+    if: "!cancelled() && (needs.plan.result == 'success' || github.event_name != 'workflow_dispatch') && needs.plan.outputs.driveroot != 'false'"
+    uses: ./.github/workflows/windows-driveroot.yml
+
+  gpu:
+    name: Windows GPU probe
+    needs: plan
+    if: "!cancelled() && (needs.plan.result == 'success' || github.event_name != 'workflow_dispatch') && needs.plan.outputs.gpu != 'false'"
+    uses: ./.github/workflows/windows-gpu.yml
+
+  nonascii:
+    name: Windows non-ASCII paths
+    needs: plan
+    if: "!cancelled() && (needs.plan.result == 'success' || github.event_name != 'workflow_dispatch') && needs.plan.outputs.nonascii != 'false'"
+    uses: ./.github/workflows/windows-nonascii.yml
+
+  proofread:
+    name: Proofread platform E2E
+    needs: plan
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/proofread-platforms.yml
+
+  preflight:
+    name: Full candidate verification
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs:
+      [
+        plan,
+        app,
+        docs,
+        automation,
+        ffmpeg,
+        crash,
+        driveroot,
+        gpu,
+        nonascii,
+        proofread,
+      ]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every suite to have succeeded on this SHA
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$RESULTS" | jq -e 'length == 10 and all(.[]; .result == "success")'
+          echo "Full CI passed for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

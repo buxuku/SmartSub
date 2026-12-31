@@ -2,13 +2,10 @@ name: Proofread platform E2E
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: proofread-platforms-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   proofread:

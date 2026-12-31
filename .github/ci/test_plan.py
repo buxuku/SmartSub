@@ -49,7 +49,7 @@ class WorkflowConcurrency(unittest.TestCase):
     def test_only_same_pr_can_supersede_a_run(self):
         # Bind these cases to the actual workflow, not a second routing policy.
         workflows = Path(__file__).resolve().parents[1] / 'workflows'
-        for name in ('ci', 'automation'):
+        for name in ('ci', 'automation', 'windows-nonascii'):
             workflow = (workflows / f'{name}.yml').read_text()
             self.assertEqual(workflow.count('concurrency:'), 1)
             group, cancel = workflow.split('\nconcurrency:\n')[1].splitlines()[:2]
@@ -124,3 +124,106 @@ class EventDiff(RoutingTest):
         self.assertEqual(plan.route('push', push, moved), plan.FULL)
         push['before'] = '0' * 40
         self.assertEqual(plan.route('push', push, head), plan.FULL)
+
+    def pr(self, base, head):
+        payload = {'pull_request': {'base': {'sha': base}, 'head': {'sha': head}}}
+        return plan.route('pull_request', payload, '')
+
+    def test_narrow_request_and_mixed_risk(self):
+        service = 'main/service/openai.ts'
+        panel = 'renderer/lib/providerPanelUtils.ts'
+        self.commit(panel, "'unauthorized',")
+        base = self.commit(service, "model: provider.modelName || 'gpt-3.5-turbo',")
+        self.commit(service, 'model: provider.modelName,')
+        self.commit(panel, "'model name is required',")
+        self.commit('main/service/__tests__/openaiModelName.test.ts',
+                    "import { translateWithOpenAI } from '../openai';")
+        self.commit('renderer/public/locales/zh/translateControl.json', '{}')
+        head = self.commit('renderer/public/locales/en/translateControl.json', '{}')
+        result = self.pr(base, head)
+        self.assertTrue(result['automation'])
+        self.assertFalse(result['cross_platform'] or result['docs'] or result['ffmpeg'])
+        for path in ['automation/mcp.ts', 'main/automation/cli.ts', 'main/preload.ts',
+                     'main/helpers/taskRuns/service.ts', 'main/helpers/providerMigration.ts',
+                     'types/provider.ts', 'extraResources/sherpa/worker/test.js',
+                     'scripts/build-automation.mjs', 'docs/docs/guide.md']:
+            plan.git('checkout', '-q', '--detach', head)
+            mixed = self.pr(base, self.commit(path))
+            self.assertTrue(mixed['automation'] and mixed['cross_platform'], path)
+        for path, content in [(service, 'require("fs")'), (service, 'http.Agent()'),
+                              (panel, 'window.localStorage.clear()'),
+                              ('main/service/thinkingControl.ts', 'process.platform'),
+                              ('main/helpers/parameterProcessor.ts', 'ipcRenderer.send()')]:
+            plan.git('checkout', '-q', '--detach', head)
+            self.assertTrue(self.pr(base, self.commit(path, content))['cross_platform'])
+
+    def test_parameter_defaults_and_new_media_dependency(self):
+        parameter = 'main/helpers/parameterProcessor.ts'
+        base = self.commit(parameter, 'defaultValue: 0.2,')
+        head = self.commit(parameter, 'defaultValue: 0.4,')
+        self.assertFalse(self.pr(base, head)['cross_platform'])
+        head = self.commit(parameter, 'defaultValue: useSystemSettings(),')
+        self.assertTrue(self.pr(base, head)['cross_platform'])
+        head = self.commit(parameter, "import ffmpeg from 'ffmpeg-static';")
+        self.assertTrue(self.pr(base, head)['ffmpeg'])
+
+    def test_package_comparison_and_other_crash_hits(self):
+        base = self.commit('package.json', '{"version":"1","scripts":{}}')
+        script = '"test:hw-detector":"node scripts/compose/test-hw-encoder-detector.cjs"'
+        command_only = '{"scripts":{' + script + '}, "version":"1"}'
+        head = self.commit('package.json', command_only)
+        result = self.pr(base, head)
+        self.assertFalse(result['crash'])
+        self.assertTrue(result['automation'] and result['cross_platform'] and result['ffmpeg'])
+        for data in [command_only.replace('"1"', '"2"'), command_only.replace('"1"', 'true'),
+                     command_only.replace('"1"', '"1","dependencies":{"electron":"1"}'),
+                     command_only.replace('test:hw-detector', 'postinstall'),
+                     command_only.replace('test:hw-detector', 'test:crash:smoke'),
+                     command_only.replace('node scripts', 'node other'),
+                     command_only.replace('"1"', '"2","version":"1"'), '{broken']:
+            self.assertTrue(self.pr(base, self.commit('package.json', data))['crash'], data)
+        plan.git('checkout', '-q', '--detach', head)
+        crash = self.commit('main/helpers/crash/utilityHost.ts')
+        self.assertTrue(self.pr(base, crash)['crash'])
+        Path('main/helpers/crash/utilityHost.ts').unlink()
+        self.assertTrue(self.pr(crash, self.commit())['crash'])
+
+
+class Platforms(RoutingTest):
+    def classify(self, *paths, event='pull_request'):
+        return plan.plan(set(paths), None, None, event)
+
+    def test_media_and_main(self):
+        provider = 'types/provider.ts'
+        for path in ['main/helpers/compose/composeRunner.ts', 'main/service/tts/volcengineTtsUtils.ts',
+                     'renderer/lib/waveformEditing.ts', 'renderer/components/subtitleMerge/constants.ts',
+                     'scripts/compose/test-hw-encoder-detector.cjs', 'types/subtitleMerge.ts',
+                     'main/helpers/taskRuns/service.ts', 'scripts/toolbox/test-ffmpeg-compatibility.cjs']:
+            for event in ('pull_request', 'push'):
+                self.assertTrue(self.classify(path, provider, event=event)['ffmpeg'], path)
+        for path in ['main/helpers/providerMigration.ts', 'main/helpers/subtitleRefineStage.ts']:
+            result = self.classify(path)
+            self.assertFalse(result['ffmpeg'])
+            self.assertTrue(result['automation'] and result['cross_platform'])
+
+    def test_windows_and_crash(self):
+        for suite, path in [('driveroot', 'main/helpers/taskRuns/storageIO.ts'),
+                            ('gpu', 'main/helpers/gpuEnumeration.ts'),
+                            ('nonascii', 'main/helpers/sherpaOnnx/runtime.ts')]:
+            for event in ('pull_request', 'push'):
+                self.assertTrue(self.classify(path, event=event)[suite])
+        for path in ['main/helpers/rendererRecovery.ts', 'scripts/crash/boom/boom.c',
+                     'extraResources/diagnostics/whisper-probe.cjs', 'main/helpers/addonLoader.ts',
+                     'scripts/lib/native-download.mjs', 'main/helpers/cudaUtils.ts']:
+            self.assertTrue(self.classify(path)['crash'], path)
+
+    def test_default_and_site(self):
+        for path in ['package-lock.json', 'yarn.lock', '.npmrc', '.github/ci/plan.py',
+                     'electron-builder.yml', 'new/runtime.ts', 'tsconfig.json']:
+            result = self.classify(path)
+            self.assertTrue(all(result[k] for k in ['app', 'docs', 'automation', 'cross_platform',
+                                                    'ffmpeg', 'crash']), path)
+        self.assertEqual(self.classify('new/runtime.ts'), plan.FULL)
+        self.assertEqual(self.classify('.github/ci/plan.py'), plan.FULL)
+        docs = self.classify('docs/docs/site.md')
+        self.assertEqual({key for key in docs if docs[key] and key != 'cross_platform'}, {'docs'})

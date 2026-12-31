@@ -19,42 +19,11 @@ name: Windows drive-root export
 #
 # 触发：相关文件的 PR / 合入 main，或手动运行。
 on:
-  pull_request:
-    paths:
-      - 'main/helpers/compose/composeOutput.ts'
-      - 'main/helpers/crash/diagnosticsBundle.ts'
-      - 'main/helpers/ensureDirectory.ts'
-      - 'main/helpers/taskRuns/adapters.ts'
-      - 'main/helpers/taskRuns/artifacts.ts'
-      - 'main/helpers/taskRuns/storageIO.ts'
-      - 'main/helpers/videoDownload/scheduler.ts'
-      - 'scripts/windows-driveroot/**'
-      - 'scripts/windows-nonascii/lib.mjs'
-      - 'scripts/windows-nonascii/ts-require.cjs'
-      - '.github/workflows/windows-driveroot.yml'
-  push:
-    branches:
-      - main
-    paths:
-      - 'main/helpers/compose/composeOutput.ts'
-      - 'main/helpers/crash/diagnosticsBundle.ts'
-      - 'main/helpers/ensureDirectory.ts'
-      - 'main/helpers/taskRuns/adapters.ts'
-      - 'main/helpers/taskRuns/artifacts.ts'
-      - 'main/helpers/taskRuns/storageIO.ts'
-      - 'main/helpers/videoDownload/scheduler.ts'
-      - 'scripts/windows-driveroot/**'
-      - 'scripts/windows-nonascii/lib.mjs'
-      - 'scripts/windows-nonascii/ts-require.cjs'
-      - '.github/workflows/windows-driveroot.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: windows-driveroot-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   drive-root:
