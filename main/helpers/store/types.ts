@@ -1,3 +1,4 @@
+import type { ApprovedModelEndpoint } from '../modelDiscovery';
 import { Provider, CustomParameterConfig } from '../../../types/provider';
 import type { AsrProvider } from '../../../types/asrProvider';
 import type { TtsProvider } from '../../../types/ttsProvider';
@@ -34,6 +35,7 @@ export type LogEntry = {
 
 export type StoreType = {
   translationProviders: Provider[];
+  approvedModelDiscoveryEndpoints?: ApprovedModelEndpoint[];
   /** 云端听写（在线 ASR）服务商实例列表（多实例，含凭据）。缺省未定义时按 [] 处理。 */
   asrProviders?: AsrProvider[];
   /** 云端配音（TTS）服务商实例列表（语义对齐 asrProviders）。缺省未定义时按 [] 处理。 */

@@ -1402,6 +1402,7 @@ const ProvidersTab: React.FC = () => {
                       onTogglePassword={togglePasswordVisibility}
                       providerId={selectedProvider || ''}
                       autoFocusField={autoFocusField}
+                      flushProviderChanges={persistence.flush}
                     />
                     {supportsFallback && currentProvider && (
                       <ProviderFallbackEditor

@@ -5,8 +5,6 @@ import { Button } from '@/components/ui/button';
 import {
   Eye,
   EyeOff,
-  Search,
-  Check,
   Settings2,
   ChevronDown,
   ChevronUp,
@@ -28,18 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Command,
-  CommandInput,
-  CommandEmpty,
-  CommandGroup,
-  CommandItem,
-} from '@/components/ui/command';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
 import {
   Dialog,
   DialogContent,
@@ -66,6 +52,9 @@ import {
 } from 'lib/providerPanelUtils';
 import { cn } from 'lib/utils';
 import axios from 'axios';
+import { isModelDiscoveryType } from '../../types/modelDiscovery';
+import { DiscoverableModelField } from './DiscoverableModelField';
+import { SearchableModelSelect } from './SearchableModelSelect';
 
 interface ProviderFormProps {
   fields: ProviderField[];
@@ -75,6 +64,7 @@ interface ProviderFormProps {
   onTogglePassword: (key: string) => void;
   providerId?: string;
   autoFocusField?: string | null;
+  flushProviderChanges?: () => Promise<boolean>;
 }
 
 export const ProviderForm: React.FC<ProviderFormProps> = ({
@@ -85,11 +75,11 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
   onTogglePassword,
   providerId = '',
   autoFocusField = null,
+  flushProviderChanges,
 }) => {
   const { t } = useTranslation('translateControl');
   const fieldPlaceholder = (key?: string) =>
     key ? t(key, { defaultValue: key }) : undefined;
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [openaiCompatModels, setOpenaiCompatModels] = useState<
     Record<string, string[]>
   >({});
@@ -159,20 +149,6 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     }
   }, [autoFocusField, providerId, fields]);
 
-  const fetchOllamaModels = async (apiUrl: string, signal: AbortSignal) => {
-    try {
-      const baseUrl = apiUrl.split('/api/')[0];
-      const response = await axios.get(`${baseUrl}/api/tags`, { signal });
-      if (!signal.aborted && response.data?.models) {
-        setOllamaModels(response.data.models.map((model) => model.name));
-      }
-    } catch (error) {
-      if (signal.aborted) return;
-      console.error('Failed to fetch Ollama models:', error);
-      setOllamaModels(['llama2', 'mistral', 'gemma']);
-    }
-  };
-
   const hasModelCredentials = [values.apiUrl, values.apiKey].every(
     (value) => typeof value === 'string' && value.trim() !== '',
   );
@@ -227,84 +203,8 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     const hasModelField = fields.some((f) => f.key === 'modelName');
     if (!hasModelField) return;
 
-    if (values.type === 'ollama') {
-      // 切换地址时，旧请求的成功和失败回退都不能覆盖新列表。
-      setOllamaModels([]);
-      if (typeof values.apiUrl !== 'string' || !values.apiUrl.trim()) return;
-      const controller = new AbortController();
-      void fetchOllamaModels(values.apiUrl, controller.signal);
-      return () => controller.abort();
-    }
     fetchOpenAICompatModels();
   }, [fields, providerId, values.type, values.apiUrl]);
-
-  const SearchableSelect = ({
-    value,
-    onChange: onSelectChange,
-    options,
-    placeholder,
-  }: {
-    value: string;
-    onChange: (value: string) => void;
-    options: string[];
-    placeholder?: string;
-  }) => {
-    const [open, setOpen] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
-
-    const filteredOptions =
-      searchQuery === ''
-        ? options
-        : options.filter((option) =>
-            option.toLowerCase().includes(searchQuery.toLowerCase()),
-          );
-
-    return (
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            role="combobox"
-            aria-expanded={open}
-            className="w-full justify-between"
-          >
-            {value ? value : placeholder || t('selectOption')}
-            <Search className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-full p-0" align="start">
-          <Command>
-            <CommandInput
-              placeholder={t('searchModel')}
-              value={searchQuery}
-              onValueChange={setSearchQuery}
-              className="h-9"
-            />
-            <CommandEmpty>{t('noMatchingModels')}</CommandEmpty>
-            <CommandGroup className="max-h-60 overflow-auto">
-              {filteredOptions.map((option) => (
-                <CommandItem
-                  key={option}
-                  value={option}
-                  onSelect={(currentValue) => {
-                    onSelectChange(currentValue);
-                    setOpen(false);
-                    setSearchQuery('');
-                  }}
-                  className="flex items-center"
-                >
-                  {option}
-                  {value === option && (
-                    <Check className="ml-auto h-4 w-4 opacity-100" />
-                  )}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </Command>
-        </PopoverContent>
-      </Popover>
-    );
-  };
 
   const FREE_CHAIN_SOURCES = ['youdaoFree', 'bingFree', 'googleFree', 'deeplx'];
 
@@ -412,6 +312,25 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
 
   const renderField = (field: ProviderField) => {
     const value = values[field.key] ?? field.defaultValue ?? '';
+    if (field.key === 'modelName' && isModelDiscoveryType(values.type)) {
+      return (
+        <DiscoverableModelField
+          key={`${providerId}:${values.type}`}
+          id={fieldDomId(field.key)}
+          providerId={providerId}
+          type={values.type}
+          apiUrl={typeof values.apiUrl === 'string' ? values.apiUrl : ''}
+          apiKey={
+            values.type === 'openai' && typeof values.apiKey === 'string'
+              ? values.apiKey
+              : ''
+          }
+          modelName={value}
+          onChange={(name) => onChange(field.key, name)}
+          flushProviderChanges={flushProviderChanges}
+        />
+      );
+    }
     switch (field.type) {
       case 'switch':
         return (
@@ -478,9 +397,7 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
         let options: string[] = [];
 
         if (field.key === 'modelName') {
-          if (values.type === 'ollama' && ollamaModels.length > 0) {
-            options = ollamaModels;
-          } else if (
+          if (
             hasModelCredentials &&
             openaiCompatModels[values.type]?.length > 0
           ) {
@@ -490,7 +407,8 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
           }
 
           return (
-            <SearchableSelect
+            <SearchableModelSelect
+              key={JSON.stringify(options)}
               value={value}
               onChange={(v) => onChange(field.key, v)}
               options={options}
@@ -553,7 +471,14 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
 
   const renderFieldBlock = (field: ProviderField) => (
     <div key={field.key} className="space-y-2">
-      <label className="text-sm font-medium">
+      <label
+        className="text-sm font-medium"
+        htmlFor={
+          field.key === 'modelName' && isModelDiscoveryType(values.type)
+            ? fieldDomId(field.key)
+            : undefined
+        }
+      >
         {t(field.label)}
         {field.required && <span className="text-destructive">*</span>}
       </label>

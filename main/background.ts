@@ -8,6 +8,7 @@ import {
   cleanTaskStorage,
   taskRunMigration,
 } from './helpers/taskRuns/storageRuntime';
+import { setupModelDiscoveryHandlers } from './helpers/ipcModelDiscoveryHandlers';
 import { createWindowPort } from './automation/events';
 import { startAutomationServer } from './automation/server';
 import { AutomationService } from './automation/service';
@@ -335,6 +336,7 @@ app.on('before-quit', (event) => {
   // Register every renderer dependency before the first page can invoke IPC.
   setupIpcHandlers(mainWindow);
   setupNetworkHandlers();
+  setupModelDiscoveryHandlers(() => desktopWindow, rendererUrl);
   setupTaskProcessor(mainWindow);
   setupEmbeddedSubtitleHandlers();
   setupSystemInfoManager(mainWindow);
