@@ -38,6 +38,10 @@ import type {
 import CloneVoiceWizard from '../voiceClone/CloneVoiceWizard';
 import DubbingLanguageSelect from './DubbingLanguageSelect';
 import VoiceLibrary from './VoiceLibrary';
+import {
+  isOldElevenLabsDefault,
+  TTS_ELEVENLABS,
+} from '../../../types/ttsProvider';
 import { ttsBaseLanguage } from '../../../types/ttsLanguage';
 
 export default function DubbingConfigPanel({ dub }: { dub: UseDubbingReturn }) {
@@ -188,6 +192,12 @@ export default function DubbingConfigPanel({ dub }: { dub: UseDubbingReturn }) {
             )}
           </Button>
         </div>
+        {activeEngine?.providerType === TTS_ELEVENLABS &&
+          isOldElevenLabsDefault(activeVoice) && (
+            <p role="alert" className="break-words text-xs text-warning">
+              {t('elevenLegacyVoice', { voice: activeVoice })}
+            </p>
+          )}
         {activeEngine && config.voice && !activeVoice && (
           <p role="alert" className="break-words text-xs text-destructive">
             {t('savedVoiceUnavailable', { voice: config.voice })}

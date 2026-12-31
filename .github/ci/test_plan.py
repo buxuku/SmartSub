@@ -45,6 +45,28 @@ class SiteRouting(RoutingTest):
                 plan.changes('base', 'head')
 
 
+class WorkflowConcurrency(unittest.TestCase):
+    def test_only_same_pr_can_supersede_a_run(self):
+        # Bind these cases to the actual workflow, not a second routing policy.
+        workflows = Path(__file__).resolve().parents[1] / 'workflows'
+        for name in ('ci', 'automation'):
+            workflow = (workflows / f'{name}.yml').read_text()
+            self.assertEqual(workflow.count('concurrency:'), 1)
+            group, cancel = workflow.split('\nconcurrency:\n')[1].splitlines()[:2]
+            self.assertEqual(cancel, "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}")
+
+            def key(event, run, pr=None):
+                return group.replace('${{ github.event_name }}', event).replace(
+                    '${{ github.event.pull_request.number || github.run_id }}', str(pr or run))
+
+            self.assertEqual(key('pull_request', 1, 7), key('pull_request', 2, 7))
+            # Even coincident PR and run numbers must not collide across events.
+            for event in ('pull_request', 'push', 'workflow_dispatch'):
+                for number in (7, 8):
+                    actual = key(event, 1, number) if event == 'pull_request' else key(event, number)
+                    self.assertEqual(actual, f'  group: {name}-{event}-{number}')
+
+
 class EventDiff(RoutingTest):
     def setUp(self):
         super().setUp()
@@ -65,6 +87,18 @@ class EventDiff(RoutingTest):
         plan.git('add', '-A')
         plan.git('commit', '-qm', 'test')
         return plan.git('rev-parse', 'HEAD').decode().strip()
+
+    def test_consecutive_pushes_cover_different_jobs(self):
+        base = self.commit('README.md')
+        app = self.commit('main/helpers/toolbox/subtitleSync.ts')
+        docs = self.commit('docs/docs/advanced/ai-refine.md')
+        next_app = self.commit('main/service/openai.ts')
+        # Three separate deliveries, not a single multi-commit push.
+        for before, after, expected in [(base, app, (True, False)),
+                                        (app, docs, (False, True)),
+                                        (docs, next_app, (True, False))]:
+            result = plan.route('push', {'before': before, 'after': after}, after)
+            self.assertEqual((result['app'], result['docs']), expected)
 
     def test_merge_base_and_push_range(self):
         base = self.commit('README.md')

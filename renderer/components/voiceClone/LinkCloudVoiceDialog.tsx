@@ -20,8 +20,7 @@ import { cn } from 'lib/utils';
 import {
   TTS_ELEVENLABS,
   TTS_VOLCENGINE,
-  getTtsProviderType,
-  isTtsProviderConfigured,
+  isTtsCloneProviderConfigured,
   type TtsProvider,
 } from '../../../types/ttsProvider';
 import type { ClonedVoiceView } from '../../../types/voiceClone';
@@ -91,8 +90,8 @@ export default function LinkCloudVoiceDialog({
     window.ipc
       .invoke('getTtsProviders')
       .then((providers: TtsProvider[]) => {
-        const configured = (providers ?? []).filter((x) =>
-          isTtsProviderConfigured(x, getTtsProviderType(x.type)),
+        const configured = (providers ?? []).filter(
+          isTtsCloneProviderConfigured,
         );
         const el = configured.find((x) => x.type === TTS_ELEVENLABS) ?? null;
         const volc = configured.find((x) => x.type === TTS_VOLCENGINE) ?? null;

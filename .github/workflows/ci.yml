@@ -14,9 +14,11 @@ on:
 permissions:
   contents: read
 
+# PRs recheck their entire diff. Each push only checks before..after, so it
+# needs its own group even while pending (as does every manual run).
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
