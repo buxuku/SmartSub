@@ -159,14 +159,15 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     }
   }, [autoFocusField, providerId, fields]);
 
-  const fetchOllamaModels = async (apiUrl: string) => {
+  const fetchOllamaModels = async (apiUrl: string, signal: AbortSignal) => {
     try {
       const baseUrl = apiUrl.split('/api/')[0];
-      const response = await axios.get(`${baseUrl}/api/tags`);
-      if (response.data?.models) {
+      const response = await axios.get(`${baseUrl}/api/tags`, { signal });
+      if (!signal.aborted && response.data?.models) {
         setOllamaModels(response.data.models.map((model) => model.name));
       }
     } catch (error) {
+      if (signal.aborted) return;
       console.error('Failed to fetch Ollama models:', error);
       setOllamaModels(['llama2', 'mistral', 'gemma']);
     }
@@ -226,11 +227,15 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
     const hasModelField = fields.some((f) => f.key === 'modelName');
     if (!hasModelField) return;
 
-    if (values.type === 'ollama' && values.apiUrl) {
-      fetchOllamaModels(values.apiUrl);
-    } else {
-      fetchOpenAICompatModels();
+    if (values.type === 'ollama') {
+      // 切换地址时，旧请求的成功和失败回退都不能覆盖新列表。
+      setOllamaModels([]);
+      if (typeof values.apiUrl !== 'string' || !values.apiUrl.trim()) return;
+      const controller = new AbortController();
+      void fetchOllamaModels(values.apiUrl, controller.signal);
+      return () => controller.abort();
     }
+    fetchOpenAICompatModels();
   }, [fields, providerId, values.type, values.apiUrl]);
 
   const SearchableSelect = ({
