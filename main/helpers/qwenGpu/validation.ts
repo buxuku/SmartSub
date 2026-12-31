@@ -210,7 +210,8 @@ export function hasCompleteHfWeights(
 
 // qwen-asr 调用 processor.apply_chat_template，不能用 tokenizer_config
 // 代替。按 Transformers 4.57 ProcessorMixin 的优先级取默认模板，不执行模板。
-function hasQwenChatTemplate(dir: string, entries: string[]): boolean {
+function hasQwenChatTemplate(dir: string): boolean {
+  const exists = (name: string) => fs.existsSync(path.join(dir, name));
   const read = (name: string) => {
     const file = path.join(dir, name);
     const stat = fs.statSync(file);
@@ -218,34 +219,49 @@ function hasQwenChatTemplate(dir: string, entries: string[]): boolean {
     if (!stat.isFile() || stat.size > 1024 * 1024) {
       throw new Error('Invalid template file: ' + name);
     }
-    return new TextDecoder('utf-8', { fatal: true }).decode(
+    // 和 Python open(encoding="utf-8") 一样保留 BOM，让 JSON.parse 拒绝它。
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
       fs.readFileSync(file),
     );
   };
   try {
-    const processor = entries.includes('processor_config.json')
+    const processor = exists('processor_config.json')
       ? JSON.parse(read('processor_config.json'))
       : {};
     if (!processor || typeof processor !== 'object' || Array.isArray(processor))
       return false;
     const extra = 'additional_chat_templates';
-    const named = entries.includes(extra)
+    const suffix = process.platform === 'win32' ? /\.jinja$/i : /\.jinja$/;
+    const named = fs
+      .statSync(path.join(dir, extra), { throwIfNoEntry: false })
+      ?.isDirectory()
       ? fs
           .readdirSync(path.join(dir, extra))
-          .filter((name) => name.endsWith('.jinja'))
+          .filter((name) => suffix.test(name))
       : [];
     let template = processor.chat_template;
-    if (entries.includes('chat_template.json')) {
+    if (exists('chat_template.json')) {
       // 旧版 JSON 和命名模板混用会在加载时抛错。
       if (named.length) return false;
       const legacy = JSON.parse(read('chat_template.json'));
       if (!('chat_template' in legacy)) return false;
-      template = legacy.chat_template || template;
-    } else if (entries.includes('chat_template.jinja')) {
-      template = read('chat_template.jinja') || template;
-    } else if (named.length) {
-      if (!named.includes('default.jinja')) return false;
-      template = read(path.join(extra, 'default.jinja'));
+      // Python 的空字典和空列表与空串一样，不覆盖处理器内嵌模板。
+      const value = legacy.chat_template;
+      if (value && (typeof value !== 'object' || Object.keys(value).length))
+        template = value;
+    } else {
+      // ProcessorMixin 先读所有命名模板，再由根目录 Jinja 覆盖 default。
+      let defaultTemplate: string | undefined;
+      let hasOther = false;
+      for (const name of named) {
+        const content = read(path.join(extra, name));
+        if (name.replace(suffix, '') === 'default') defaultTemplate = content;
+        else hasOther = true;
+      }
+      if (exists('chat_template.jinja'))
+        defaultTemplate = read('chat_template.jinja');
+      // 只有单一的 default 会被展平成字符串，空串才回退到内嵌模板。
+      if (hasOther || defaultTemplate) template = defaultTemplate;
     }
     if (typeof template === 'object') template = template?.default;
     return typeof template === 'string' && template.trim().length > 0;
@@ -310,7 +326,7 @@ export function getMissingHfWeightFiles(
       requireFile('tokenizer.json');
     } else {
       requireFile('preprocessor_config.json');
-      if (family === 'qwen3' && !hasQwenChatTemplate(dir, entries)) {
+      if (family === 'qwen3' && !hasQwenChatTemplate(dir)) {
         missing.push('chat_template.json');
       }
       if (!isFileLargerThan(path.join(dir, 'tokenizer.json'), 0)) {

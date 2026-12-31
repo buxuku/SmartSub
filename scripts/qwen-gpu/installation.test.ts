@@ -320,6 +320,68 @@ function seedQwen(dir: string) {
 }
 
 for (const id of ['qwen3-asr-0.6b-aligned', 'qwen3-asr-1.7b-aligned']) {
+  test(id + ' resolves the canonical template path on the host volume', () => {
+    const dir = paths.getQwenGpuAsrModelDir(id);
+    seedQwen(dir);
+    fs.writeFileSync(
+      path.join(dir, 'CHAT_TEMPLATE.JSON'),
+      JSON.stringify({ chat_template: '{{ messages }}' }),
+    );
+    assert.equal(
+      paths.isQwenGpuAsrModelInstalled(id),
+      fs.existsSync(path.join(dir, 'chat_template.json')),
+    );
+  });
+
+  test(id + ' falls back to processor config for a lone empty default', () => {
+    const dir = paths.getQwenGpuAsrModelDir(id);
+    seedQwen(dir);
+    const extra = path.join(dir, 'additional_chat_templates');
+    fs.mkdirSync(extra);
+    fs.writeFileSync(path.join(extra, 'default.jinja'), '');
+    assert.equal(paths.isQwenGpuAsrModelInstalled(id), false);
+    fs.writeFileSync(
+      path.join(dir, 'processor_config.json'),
+      JSON.stringify({ chat_template: '{{ messages }}' }),
+    );
+    assert.equal(paths.isQwenGpuAsrModelInstalled(id), true);
+    fs.writeFileSync(path.join(extra, 'other.jinja'), '{{ messages }}');
+    assert.equal(paths.isQwenGpuAsrModelInstalled(id), false);
+    fs.rmSync(extra, { recursive: true });
+    for (const empty of [{}, []]) {
+      fs.writeFileSync(
+        path.join(dir, 'chat_template.json'),
+        JSON.stringify({ chat_template: empty }),
+      );
+      assert.equal(paths.isQwenGpuAsrModelInstalled(id), true);
+    }
+  });
+
+  test(id + ' rejects a legacy JSON template with a UTF-8 BOM', () => {
+    const dir = paths.getQwenGpuAsrModelDir(id);
+    seedQwen(dir);
+    fs.writeFileSync(
+      path.join(dir, 'chat_template.json'),
+      '\ufeff' + JSON.stringify({ chat_template: '{{ messages }}' }),
+    );
+    assert.equal(paths.isQwenGpuAsrModelInstalled(id), false);
+  });
+
+  test(id + ' reads every named template even with a usable root Jinja', () => {
+    const dir = paths.getQwenGpuAsrModelDir(id);
+    seedQwen(dir);
+    fs.writeFileSync(path.join(dir, 'chat_template.jinja'), '{{ messages }}');
+    const extra = path.join(dir, 'additional_chat_templates');
+    fs.mkdirSync(extra);
+    fs.writeFileSync(path.join(extra, 'other.jinja'), Buffer.from([0xff]));
+    assert.equal(paths.isQwenGpuAsrModelInstalled(id), false);
+    fs.writeFileSync(path.join(extra, 'other.jinja'), '{{ messages }}');
+    assert.equal(paths.isQwenGpuAsrModelInstalled(id), true);
+    fs.rmSync(extra, { recursive: true });
+    fs.writeFileSync(extra, 'not a directory');
+    assert.equal(paths.isQwenGpuAsrModelInstalled(id), true);
+  });
+
   test(
     id +
       ' requires a processor chat template, but the shared ForcedAligner does not',
