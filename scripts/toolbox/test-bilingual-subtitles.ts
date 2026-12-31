@@ -85,6 +85,63 @@ async function runTests() {
     assert.equal(emptySecondary.success, false);
     assert.deepEqual(emptySecondary.outputPaths, []);
 
+    // 3. 误命名为 .txt 或无扩展名的时间轴字幕：保留检测出的时间轴格式与输出扩展名
+    const vttInTxtPath = path.join(tmpDir, 'primary_vtt.txt');
+    const vttSecondaryPath = path.join(tmpDir, 'secondary.vtt');
+    fs.writeFileSync(
+      vttInTxtPath,
+      'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello VTT\n',
+      'utf-8',
+    );
+    fs.writeFileSync(
+      vttSecondaryPath,
+      'WEBVTT\n\n00:00:01.100 --> 00:00:02.900\n你好 VTT\n',
+      'utf-8',
+    );
+    const vttFromTxtMerge = await mergeBilingualSubtitles({
+      primaryPath: vttInTxtPath,
+      secondaryPath: vttSecondaryPath,
+    });
+    assert.strictEqual(vttFromTxtMerge.success, true);
+    assert.strictEqual(path.extname(vttFromTxtMerge.outputPaths[0]), '.vtt');
+    const vttMergedText = fs.readFileSync(
+      vttFromTxtMerge.outputPaths[0],
+      'utf-8',
+    );
+    assert.ok(vttMergedText.startsWith('WEBVTT\n\n'));
+    assert.ok(vttMergedText.includes('00:00:01.000 --> 00:00:03.000'));
+    assert.ok(vttMergedText.includes('Hello VTT\n你好 VTT'));
+
+    // 自定义无扩展名输出路径应继承主字幕的时间轴格式而非退回 SRT
+    const customNoExtOut = path.join(tmpDir, 'custom_vtt_out');
+    const customMerge = await mergeBilingualSubtitles({
+      primaryPath: vttSecondaryPath,
+      secondaryPath: vttInTxtPath,
+      outputPath: customNoExtOut,
+    });
+    assert.strictEqual(customMerge.success, true);
+    assert.ok(
+      fs.readFileSync(customMerge.outputPaths[0], 'utf-8').startsWith('WEBVTT'),
+    );
+
+    // 拆分误命名为 .txt 的双语时间轴字幕时输出对应时间轴扩展名
+    const vttBilingualInTxt = path.join(tmpDir, 'bilingual_vtt.txt');
+    fs.writeFileSync(vttBilingualInTxt, vttMergedText, 'utf-8');
+    const splitVttTxt = await splitBilingualSubtitles({
+      filePath: vttBilingualInTxt,
+      outputDir: tmpDir,
+    });
+    assert.strictEqual(splitVttTxt.success, true);
+    assert.deepStrictEqual(
+      splitVttTxt.outputPaths.map((p) => path.extname(p)),
+      ['.vtt', '.vtt'],
+    );
+    assert.ok(
+      fs
+        .readFileSync(splitVttTxt.outputPaths[0], 'utf-8')
+        .includes('00:00:01.000 --> 00:00:03.000'),
+    );
+
     console.log('All bilingualSubtitles tests passed successfully!');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
