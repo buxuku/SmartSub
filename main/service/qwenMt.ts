@@ -36,7 +36,7 @@ export function resolveQwenMtApiUrl(apiUrl?: string): string {
   const baseUrl = (apiUrl || QWEN_MT_DEFAULT_API_URL)
     .trim()
     .replace(/\/+$/, '');
-  return baseUrl.endsWith('/chat/completions')
+  return /\/chat\/completions$/i.test(baseUrl)
     ? baseUrl
     : `${baseUrl}/chat/completions`;
 }
