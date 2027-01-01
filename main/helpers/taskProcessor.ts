@@ -9,6 +9,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { isAppleSilicon } from './utils';
 import { IFiles } from '../../types';
+import { isTaskSubtitleInput } from '../../types/taskStages';
 import type {
   TaskSubmission,
   TaskSubmissionResult,
@@ -296,8 +297,7 @@ async function initializeTaskRun(event: any, formData: any, files: IFiles[]) {
     if (
       files.every(
         (file) =>
-          file.providedSubtitlePath ||
-          /\.(srt|vtt|ass|ssa|txt)$/i.test(file.filePath),
+          file.providedSubtitlePath || isTaskSubtitleInput(file.filePath),
       )
     ) {
       processNextTasks(event);
