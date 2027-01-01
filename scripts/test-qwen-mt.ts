@@ -50,6 +50,16 @@ async function run(): Promise<void> {
     'https://example.com/v1/chat/completions',
     '完整 API 地址不重复拼接',
   );
+  eq(
+    resolveQwenMtApiUrl('https://example.com/v1/Chat/Completions'),
+    'https://example.com/v1/Chat/Completions',
+    '完整 API 地址忽略大小写且不重复拼接',
+  );
+  eq(
+    resolveQwenMtApiUrl('https://example.com/v1/CHAT/COMPLETIONS/'),
+    'https://example.com/v1/CHAT/COMPLETIONS',
+    '完整 API 地址去掉末尾斜杠并忽略大小写',
+  );
   eq(resolveQwenMtLanguage('zh', true), 'Chinese', '简体中文映射');
   eq(
     resolveQwenMtLanguage('zh-Hant', false),
